@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poznań — BDOT10k</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --ink: #17252f; --muted: #5a6b76; --panel: #f3f5f6; --line: #d3dade;
+    --accent: #0f6f73; --accent-ink: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; font: 15px/1.45 system-ui, "Segoe UI", sans-serif; color: var(--ink); }
+  #panel { width: 320px; flex: none; padding: 22px 20px; background: var(--panel);
+           border-right: 1px solid var(--line); overflow-y: auto; }
+  #map { flex: 1; min-width: 0; background: #d7e4d6; }
+  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .hint { color: var(--muted); margin: 0 0 16px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+  legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
+  .layers label { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+  .layers input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid rgba(0,0,0,.18); }
+  #status { min-height: 22px; margin: 0 0 14px; color: var(--muted); }
+  #status.error { color: #a32a1a; }
+  #legend { display: grid; gap: 6px; }
+  .leg { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  .line { width: 22px; height: 0; border-top-width: 3px; border-top-style: solid; flex: none; }
+  .note { margin-top: 18px; font-size: 12.5px; color: var(--muted); }
+  .leaflet-popup-content { margin: 10px 12px; font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
+  .leaflet-popup-content strong { display: block; margin-bottom: 2px; }
+  @media (max-width: 720px) {
+    body { flex-direction: column-reverse; }
+    #panel { width: 100%; max-height: 46%; border-right: 0; border-top: 1px solid var(--line); }
+    #map { min-height: 54%; }
+  }
+</style>
+</head>
+<body>
+<aside id="panel">
+  <h1>Poznań</h1>
+  <p class="hint">Mapa z warstw BDOT10k dla miasta: zabudowa, budynki, jezdnie, tory oraz poziomice i skarpy.</p>
+  <div id="status" role="status">Wczytywanie danych…</div>
+  <fieldset>
+    <legend>Warstwy</legend>
+    <div class="layers">
+      <label><input type="checkbox" id="l-zab" checked><span class="swatch" style="background:#f4e4d4"></span>Zabudowa</label>
+      <label><input type="checkbox" id="l-poz" checked><span class="swatch" style="background:#b3a48e"></span>Poziomice</label>
+      <label><input type="checkbox" id="l-ska" checked><span class="swatch" style="background:#7a6248"></span>Skarpy</label>
+      <label><input type="checkbox" id="l-tor" checked><span class="swatch" style="background:#3e4650"></span>Tory</label>
+      <label><input type="checkbox" id="l-dro" checked><span class="swatch" style="background:#e6a33c"></span>Jezdnie</label>
+      <label><input type="checkbox" id="l-bud" checked><span class="swatch" style="background:#e0b89a"></span>Budynki</label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Jezdnie</legend>
+    <div id="legend">
+      <div class="leg"><span class="line" style="border-color:#d4652f;border-top-width:4px"></span>Autostrada i ekspresowa</div>
+      <div class="leg"><span class="line" style="border-color:#e6a33c;border-top-width:4px"></span>Główna ruchu przyspieszonego</div>
+      <div class="leg"><span class="line" style="border-color:#efd06a"></span>Główna</div>
+      <div class="leg"><span class="line" style="border-color:#fff;box-shadow:0 0 0 1px #8d8680"></span>Zbiorcza i lokalna</div>
+      <div class="leg"><span class="line" style="border-color:#f6f1e8;box-shadow:0 0 0 1px #cfc6ba;border-top-width:2px"></span>Wewnętrzna</div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Budynki</legend>
+    <div id="legend">
+      <div class="leg"><span class="swatch" style="background:#e0b89a"></span>Jednorodzinne</div>
+      <div class="leg"><span class="swatch" style="background:#c45c4c"></span>Wielorodzinne</div>
+      <div class="leg"><span class="swatch" style="background:#e2a35a"></span>Usługi, biura, handel</div>
+      <div class="leg"><span class="swatch" style="background:#e6cd6a"></span>Oświata i kultura</div>
+      <div class="leg"><span class="swatch" style="background:#e48b98"></span>Ochrona zdrowia</div>
+      <div class="leg"><span class="swatch" style="background:#b7aa96"></span>Przemysł i magazyny</div>
+      <div class="leg"><span class="swatch" style="background:#c5c8cc"></span>Garaże</div>
+    </div>
+  </fieldset>
+  <p class="note">Poziomice co 1,25 m, grubsze co 5 m. Budynki pojawiają się po przybliżeniu. Kliknięcie jezdni, toru, budynku lub obszaru zabudowy pokazuje opis z BDOT10k. Źródło: PUWG 1992, przeliczone na WGS84. Nazwy ulic na podkładzie: © OpenStreetMap, © CARTO.</p>
+  <p class="note">W folderze BDOT część plików nie ma rysunku (brakuje pliku .shp), więc na mapie nie ma lasów, placów, wód, ciągów pieszych ani cmentarzy.</p>
+</aside>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const statusEl = document.getElementById('status');
+const map = L.map('map', { preferCanvas: true, zoomControl: true }).setView([52.406, 16.93], 13);
+map.createPane('labels');
+map.getPane('labels').style.zIndex = 650;
+map.getPane('labels').style.pointerEvents = 'none';
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
+  pane: 'labels', maxZoom: 20, subdomains: 'abcd',
+  attribution: '&copy; OpenStreetMap, &copy; CARTO'
+}).addTo(map);
+map.attributionControl.addAttribution('BDOT10k &copy; GUGiK');
+L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+
+const renderer = L.canvas({ padding: 0.5, tolerance: 5 });
+const BOUNDS = [[52.292, 16.732], [52.509, 17.072]];
+
+const ROAD = {
+  A:  { color: '#d4652f', casing: '#8a3d18', weight: 4.5, pad: 2.2 },
+  S:  { color: '#e07a32', casing: '#8a3d18', weight: 4, pad: 2 },
+  GP: { color: '#e6a33c', casing: '#8d6424', weight: 3.6, pad: 1.8 },
+  G:  { color: '#efd06a', casing: '#8a7040', weight: 3.2, pad: 1.6 },
+  Z:  { color: '#fffdf8', casing: '#8d8680', weight: 2.6, pad: 1.5 },
+  L:  { color: '#fffdf8', casing: '#a39c94', weight: 1.8, pad: 1.3 },
+  W:  { color: '#f6f1e8', casing: '#cfc6ba', weight: 1.1, pad: 0.8 }
+};
+const ROAD_RANK = { W: 0, L: 1, Z: 2, G: 3, GP: 4, S: 5, A: 6 };
+
+const groups = {
+  zab: L.layerGroup(),
+  poz: L.layerGroup(),
+  pozMid: L.layerGroup(),
+  ska: L.layerGroup(),
+  tor: L.layerGroup(),
+  dro: L.layerGroup(),
+  bud: L.layerGroup()
+};
+const want = { zab: true, poz: true, ska: true, tor: true, dro: true, bud: true };
+const GRID = 0.004;
+const buildingGrid = new Map();
+const zabudowaGrid = new Map();
+let buildingsIndexed = false;
+let reliefReady = false;
+
+function setStatus(text, isError) {
+  statusEl.textContent = text;
+  statusEl.className = isError ? 'error' : '';
+}
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(src));
+    document.body.appendChild(s);
+  });
+}
+function roadKind(f) {
+  const s = (f.properties.klasa || '').toLowerCase();
+  if (s.startsWith('autostrada')) return 'A';
+  if (s.startsWith('droga ekspresowa')) return 'S';
+  if (s.startsWith('droga główna ruchu')) return 'GP';
+  if (s.startsWith('droga główna')) return 'G';
+  if (s.startsWith('droga zbiorcza')) return 'Z';
+  if (s.startsWith('droga lokalna')) return 'L';
+  return 'W';
+}
+function zabudowaColor(rodzaj) {
+  const r = (rodzaj || '').toLowerCase();
+  if (r.startsWith('jednorodzinna')) return '#f4e4d4';
+  if (r.startsWith('wielorodzinna')) return '#ecd4c6';
+  if (r.startsWith('handlowo')) return '#f3e2c2';
+  if (r.startsWith('przemys')) return '#e3e0d4';
+  return '#efe6da';
+}
+function budColors(funkcja) {
+  const s = (funkcja || '').toLowerCase();
+  if (s.includes('wielorodzin')) return ['#c45c4c', '#7d3b32'];
+  if (s.includes('jednorodzin') || s.includes('letnisk') || s.includes('kemping')) return ['#e0b89a', '#8d6248'];
+  if (s.includes('gara')) return ['#c5c8cc', '#6e7378'];
+  if (s.includes('gospodarcz')) return ['#d2c2a4', '#7a6a4e'];
+  if (s.includes('magazyn') || s.includes('produkcyj') || s.includes('warsztat') || s.includes('silos')) return ['#b7aa96', '#6d6254'];
+  if (s.includes('szko') || s.includes('przedszk') || s.includes('uczel') || s.includes('kultur') || s.includes('bibliotek')) return ['#e6cd6a', '#8a7030'];
+  if (s.includes('szpital') || s.includes('zdrow') || s.includes('aptek')) return ['#e48b98', '#8a4450'];
+  if (s.includes('kości') || s.includes('kosci') || s.includes('kaplic')) return ['#a894d0', '#5c4e86'];
+  if (s.includes('handl') || s.includes('usług') || s.includes('uslug') || s.includes('firm') || s.includes('biurow') || s.includes('towarow')) return ['#e2a35a', '#8a5e2c'];
+  if (s.includes('hotel') || s.includes('restaurac') || s.includes('hostel')) return ['#e08a4a', '#8a4e24'];
+  if (s.includes('transformator')) return ['#b7bcc4', '#5c6570'];
+  return ['#d0b2a4', '#7a564c'];
+}
+function isIndex(h) {
+  return typeof h === 'number' && Math.abs(h / 5 - Math.round(h / 5)) < 0.02;
+}
+function pointInRing(ring, lng, lat) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function hitPolygon(f, lng, lat) {
+  const g = f.geometry;
+  if (!g) return false;
+  const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  for (const rings of polys) {
+    if (!rings.length || !pointInRing(rings[0], lng, lat)) continue;
+    let hole = false;
+    for (let i = 1; i < rings.length; i++) {
+      if (pointInRing(rings[i], lng, lat)) { hole = true; break; }
+    }
+    if (!hole) return true;
+  }
+  return false;
+}
+function walkCoords(coords, fn) {
+  if (typeof coords[0] === 'number') fn(coords);
+  else for (let i = 0; i < coords.length; i++) walkCoords(coords[i], fn);
+}
+function indexFeatures(fc, grid) {
+  for (let i = 0; i < fc.features.length; i++) {
+    const f = fc.features[i];
+    if (!f.geometry) continue;
+    let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+    walkCoords(f.geometry.coordinates, p => {
+      if (p[0] < minx) minx = p[0];
+      if (p[1] < miny) miny = p[1];
+      if (p[0] > maxx) maxx = p[0];
+      if (p[1] > maxy) maxy = p[1];
+    });
+    const x0 = Math.floor(minx / GRID), x1 = Math.floor(maxx / GRID);
+    const y0 = Math.floor(miny / GRID), y1 = Math.floor(maxy / GRID);
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const k = x + ',' + y;
+        let bucket = grid.get(k);
+        if (!bucket) { bucket = []; grid.set(k, bucket); }
+        bucket.push(f);
+      }
+    }
+  }
+}
+function queryGrid(grid, lng, lat) {
+  const bucket = grid.get(Math.floor(lng / GRID) + ',' + Math.floor(lat / GRID));
+  if (!bucket) return null;
+  for (let i = bucket.length - 1; i >= 0; i--) {
+    if (hitPolygon(bucket[i], lng, lat)) return bucket[i];
+  }
+  return null;
+}
+function bindClick(layer, htmlFn) {
+  layer.on('click', e => {
+    map._bdotSwallow = true;
+    map.openPopup(htmlFn(e.target.feature), e.latlng);
+    setTimeout(() => { map._bdotSwallow = false; }, 0);
+  });
+}
+function showGroup(name, on) {
+  if (on) {
+    if (name === 'pozMid') {
+      if (map.getZoom() >= 14) groups.pozMid.addTo(map);
+    } else groups[name].addTo(map);
+  } else if (map.hasLayer(groups[name])) {
+    map.removeLayer(groups[name]);
+  }
+}
+function syncContours() {
+  if (!reliefReady) return;
+  showGroup('poz', want.poz);
+  showGroup('ska', want.ska);
+  if (want.poz && map.getZoom() >= 14) groups.pozMid.addTo(map);
+  else if (map.hasLayer(groups.pozMid)) map.removeLayer(groups.pozMid);
+}
+function syncBuildings() {
+  if (!buildingsIndexed) return;
+  const show = want.bud && map.getZoom() >= 15;
+  if (show) groups.bud.addTo(map);
+  else if (map.hasLayer(groups.bud)) map.removeLayer(groups.bud);
+}
+
+document.getElementById('l-zab').addEventListener('change', e => { want.zab = e.target.checked; showGroup('zab', want.zab); });
+document.getElementById('l-poz').addEventListener('change', e => { want.poz = e.target.checked; syncContours(); });
+document.getElementById('l-ska').addEventListener('change', e => { want.ska = e.target.checked; syncContours(); });
+document.getElementById('l-tor').addEventListener('change', e => { want.tor = e.target.checked; showGroup('tor', want.tor); });
+document.getElementById('l-dro').addEventListener('change', e => { want.dro = e.target.checked; showGroup('dro', want.dro); });
+document.getElementById('l-bud').addEventListener('change', e => { want.bud = e.target.checked; syncBuildings(); });
+
+map.on('zoomend', () => { syncContours(); syncBuildings(); });
+map.on('click', e => {
+  if (map._bdotSwallow) return;
+  const lng = e.latlng.lng, lat = e.latlng.lat;
+  if (want.bud && buildingsIndexed && map.getZoom() >= 15 && map.hasLayer(groups.bud)) {
+    const hit = queryGrid(buildingGrid, lng, lat);
+    if (hit) {
+      const p = hit.properties || {};
+      const bits = [];
+      if (p.nazwa) bits.push('<strong>' + esc(p.nazwa) + '</strong>');
+      else bits.push('<strong>Budynek</strong>');
+      if (p.funkcja) bits.push(esc(p.funkcja));
+      if (p.kondygnacje) bits.push(esc(p.kondygnacje) + (p.kondygnacje === 1 ? ' kondygnacja' : ' kondygnacje'));
+      map.openPopup(bits.join('<br>'), e.latlng);
+      return;
+    }
+  }
+  if (want.zab && zabudowaGrid.size) {
+    const hit = queryGrid(zabudowaGrid, lng, lat);
+    if (hit) {
+      const rodzaj = (hit.properties && hit.properties.rodzaj) || 'zabudowa';
+      map.openPopup('<strong>Zabudowa</strong>' + esc(rodzaj), e.latlng);
+    }
+  }
+});
+
+function drawZabudowa() {
+  const layer = L.geoJSON(window.BDOT_PTZB, {
+    renderer,
+    interactive: false,
+    style: f => ({
+      color: '#e4d5c6', weight: 0.4, fillColor: zabudowaColor(f.properties.rodzaj), fillOpacity: 0.95
+    })
+  });
+  groups.zab.addLayer(layer);
+  indexFeatures(window.BDOT_PTZB, zabudowaGrid);
+  if (want.zab) groups.zab.addTo(map);
+  map.fitBounds(BOUNDS, { padding: [12, 12] });
+}
+function drawRoads() {
+  const features = window.BDOT_JEZDNIE.features.slice().sort((a, b) => ROAD_RANK[roadKind(a)] - ROAD_RANK[roadKind(b)]);
+  const data = { type: 'FeatureCollection', features };
+  const casing = L.geoJSON(data, {
+    renderer, interactive: false,
+    style: f => {
+      const spec = ROAD[roadKind(f)];
+      return { color: spec.casing, weight: spec.weight + spec.pad, lineCap: 'round', lineJoin: 'round' };
+    }
+  });
+  const fill = L.geoJSON(data, {
+    renderer,
+    style: f => {
+      const spec = ROAD[roadKind(f)];
+      return { color: spec.color, weight: spec.weight, lineCap: 'round', lineJoin: 'round' };
+    },
+    onEachFeature: (f, layer) => bindClick(layer, feat => {
+      const p = feat.properties || {};
+      const bits = [];
+      if (p.ulica) bits.push('<strong>' + esc(p.ulica) + '</strong>');
+      else bits.push('<strong>Jezdnia</strong>');
+      if (p.klasa) bits.push(esc(p.klasa));
+      if (p.numer) bits.push('Nr ' + esc(p.numer));
+      return bits.join('<br>');
+    })
+  });
+  groups.dro.addLayer(casing);
+  groups.dro.addLayer(fill);
+  if (want.dro) groups.dro.addTo(map);
+}
+function drawRails() {
+  const layer = L.geoJSON(window.BDOT_TORY, {
+    renderer,
+    style: { color: '#3e4650', weight: 1.6, lineCap: 'butt' },
+    onEachFeature: (f, layer) => bindClick(layer, feat => {
+      const p = feat.properties || {};
+      const bits = ['<strong>' + esc(p.funkcja || 'Tor') + '</strong>'];
+      if (p.numer) bits.push('Linia ' + esc(p.numer));
+      return bits.join('<br>');
+    })
+  });
+  groups.tor.addLayer(layer);
+  if (want.tor) groups.tor.addTo(map);
+}
+function drawRelief() {
+  const indeks = [], mid = [], skarpy = [];
+  const features = window.BDOT_RZEZBA.features;
+  for (let i = 0; i < features.length; i++) {
+    const f = features[i];
+    const rodzaj = (f.properties.rodzaj || '').toLowerCase();
+    if (rodzaj.startsWith('skarpa')) skarpy.push(f);
+    else if (isIndex(f.properties.wysokosc)) indeks.push(f);
+    else mid.push(f);
+  }
+  groups.ska.addLayer(L.geoJSON({ type: 'FeatureCollection', features: skarpy }, {
+    renderer, interactive: false,
+    style: { color: '#7a6248', weight: 1.2, opacity: 0.85 }
+  }));
+  const contourStyle = (index) => f => ({
+    color: index ? '#6e5b45' : '#b3a48e',
+    weight: index ? 1.25 : 0.7,
+    opacity: index ? 0.9 : 0.75
+  });
+  groups.poz.addLayer(L.geoJSON({ type: 'FeatureCollection', features: indeks }, {
+    renderer, interactive: false, style: contourStyle(true)
+  }));
+  groups.pozMid.addLayer(L.geoJSON({ type: 'FeatureCollection', features: mid }, {
+    renderer, interactive: false, style: contourStyle(false)
+  }));
+  reliefReady = true;
+  syncContours();
+}
+function drawBuildings() {
+  const layer = L.geoJSON(window.BDOT_BUDYNKI, {
+    renderer,
+    interactive: false,
+    style: f => {
+      const colors = budColors(f.properties.funkcja);
+      return { color: colors[1], weight: 0.6, fillColor: colors[0], fillOpacity: 0.94 };
+    }
+  });
+  groups.bud.addLayer(layer);
+  indexFeatures(window.BDOT_BUDYNKI, buildingGrid);
+  buildingsIndexed = true;
+  syncBuildings();
+}
+
+(async function main() {
+  try {
+    setStatus('Wczytywanie zabudowy…');
+    await loadScript('bdot-data/ptzb.js');
+    drawZabudowa();
+    setStatus('Wczytywanie jezdni…');
+    await loadScript('bdot-data/jezdnie.js');
+    drawRoads();
+    setStatus('Wczytywanie torów…');
+    await loadScript('bdot-data/tory.js');
+    drawRails();
+    setStatus('Wczytywanie poziomic…');
+    await loadScript('bdot-data/rzezba.js');
+    drawRelief();
+    setStatus('Wczytywanie budynków…');
+    await loadScript('bdot-data/budynki.js');
+    drawBuildings();
+    const fmt = n => n.toLocaleString('pl-PL');
+    setStatus('Budynki: ' + fmt(window.BDOT_BUDYNKI.features.length)
+      + ' · jezdnie: ' + fmt(window.BDOT_JEZDNIE.features.length)
+      + ' · poziomice i skarpy: ' + fmt(window.BDOT_RZEZBA.features.length));
+  } catch (err) {
+    setStatus('Nie udało się wczytać danych mapy. Otwórz plik przez lokalny serwer albo sprawdź folder bdot-data.', true);
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zasięg pieszy</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --ink: #17252f; --muted: #5a6b76; --panel: #f3f5f6; --line: #d3dade;
+    --accent: #0f6f73; --accent-ink: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; font: 15px/1.45 system-ui, "Segoe UI", sans-serif; color: var(--ink); }
+  #panel { width: 340px; flex: none; padding: 22px 20px; background: var(--panel);
+           border-right: 1px solid var(--line); overflow-y: auto; }
+  #map { flex: 1; min-width: 0; background: #d7e4d6; }
+  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .hint { color: var(--muted); margin: 0 0 18px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+  legend, label.title { font-weight: 600; margin-bottom: 6px; display: block; padding: 0; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
+  .seg label { flex: 1; text-align: center; padding: 8px 0; cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; }
+  .seg input:checked + span { color: var(--accent-ink); }
+  .seg label:has(input:checked) { background: var(--accent); color: var(--accent-ink); }
+  .seg label:has(input:focus-visible) { outline: 3px solid #7cc4c7; outline-offset: -3px; }
+  select { width: 100%; padding: 9px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font: inherit; color: inherit; }
+  button { width: 100%; padding: 10px; border: 0; border-radius: 6px; background: var(--accent);
+           color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  button:focus-visible, select:focus-visible { outline: 3px solid #7cc4c7; outline-offset: 2px; }
+  #status { min-height: 22px; margin: 12px 0; color: var(--muted); }
+  #status.error { color: #a32a1a; }
+  dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  dt { color: var(--muted); } dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  #legend { margin-top: 18px; }
+  #legend .bar { height: 10px; border-radius: 5px; background: linear-gradient(90deg, hsl(170,70%,38%), hsl(95,70%,45%), hsl(25,85%,52%)); }
+  #legend .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .note { margin-top: 18px; font-size: 12.5px; color: var(--muted); }
+  .layers-list { display: grid; gap: 7px; margin-top: 8px; }
+  .point-item { display:flex; gap:6px; align-items:center; }
+  .point-item button:first-child { flex:1; text-align:left; }
+  .point-item button:last-child { width:auto; padding:6px 8px; background:#e9eef0; color:var(--ink); font-size:12px; }
+  .analysis-item { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto auto; gap: 7px; align-items: center;
+                   padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+  .analysis-label { min-width: 0; overflow-wrap: anywhere; }
+  .analysis-color { width: 30px; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 5px; background: #fff; cursor: pointer; }
+  .analysis-actions { display: flex; flex-direction: column; gap: 3px; }
+  .analysis-actions button { min-width: 27px; line-height: 1.2; }
+  .analysis-actions button:disabled { opacity: .35; cursor: not-allowed; }
+  .analysis-item input { margin: 0; }
+  .analysis-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .analysis-item button { width: auto; padding: 3px 7px; font-size: 12px; background: #e9eef0; color: var(--ink); }
+  #analysisList { margin-top: 16px; }
+  #analysisList .title { margin-bottom: 4px; }
+  .analysis-point-group { display: grid; gap: 6px; margin: 10px 0 14px; }
+  .analysis-point-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; background:#e4eaec; border-radius:6px; font-weight:700; font-size:13px; }
+  .analysis-point-heading.active { background:#dcebea; border-left:3px solid var(--accent); }
+  .analysis-point-heading button { width:auto; padding:3px 8px; background:transparent; color:var(--accent); font-size:12px; }
+  .analysis-point-empty { padding:2px 9px 5px; color:var(--muted); font-size:12px; }
+  .bdot-layers label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; font-size: 14px; }
+  .bdot-layers input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; flex: none; border: 1px solid rgba(0,0,0,.18); display: inline-block; }
+  .bdot-legend { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .bdot-legend summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+  .bdot-legend .leg { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+  .bdot-legend .leg-title { margin: 10px 0 2px; font-weight: 600; color: var(--ink); }
+  .bdot-legend .line { width: 22px; height: 0; border-top-width: 3px; border-top-style: solid; flex: none; }
+  @media (max-width: 720px) {
+    body { flex-direction: column-reverse; }
+    #panel { width: 100%; max-height: 48%; border-right: 0; border-top: 1px solid var(--line); }
+    #map { min-height: 52%; }
+  }
+</style>
+</head>
+<body>
+<aside id="panel">
+  <h1>Zasięg pieszy</h1>
+  <p class="hint">Kliknij mapę, aby dodać punkt startowy. Każdy punkt pozostaje na mapie. Kliknij jego znacznik, aby ponownie wybrać go do kolejnych analiz.</p>
+
+  <fieldset>
+    <legend>Czas</legend>
+    <div class="seg">
+      <label><input type="radio" name="time" value="5"><span>5 min</span></label>
+      <label><input type="radio" name="time" value="10" checked><span>10 min</span></label>
+      <label><input type="radio" name="time" value="15"><span>15 min</span></label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <label class="title" for="userType">Użytkownik</label>
+    <select id="userType">
+      <option value="child">Dziecko — 3,5 km/h</option>
+      <option value="adult" selected>Dorosły — 5 km/h</option>
+      <option value="senior">Senior — 3 km/h</option>
+      <option value="blind">Osoba niewidoma — 2,5 km/h</option>
+      <option value="cyclist">Rowerzysta — 15 km/h</option>
+    </select>
+    <p class="note" style="margin-top:6px">Prędkości są wartościami orientacyjnymi i można je zmienić w ustawieniach kodu.</p>
+  </fieldset>
+
+  <button id="run" type="button">Dodaj analizę</button>
+  <fieldset style="margin-top:16px">
+    <legend>Mapa Poznania (BDOT10k)</legend>
+    <div id="bdotStatus" class="note" style="margin:0 0 8px" role="status">Wczytywanie danych mapy…</div>
+    <div class="bdot-layers">
+      <label><input type="checkbox" id="l-zab" checked><span class="swatch" style="background:#f4e4d4"></span>Zabudowa</label>
+      <label><input type="checkbox" id="l-poz" checked><span class="swatch" style="background:#b3a48e"></span>Poziomice</label>
+      <label><input type="checkbox" id="l-ska" checked><span class="swatch" style="background:#7a6248"></span>Skarpy</label>
+      <label><input type="checkbox" id="l-tor" checked><span class="swatch" style="background:#3e4650"></span>Tory</label>
+      <label><input type="checkbox" id="l-dro" checked><span class="swatch" style="background:#e6a33c"></span>Jezdnie</label>
+      <label><input type="checkbox" id="l-bud" checked><span class="swatch" style="background:#e0b89a"></span>Budynki (po przybliżeniu)</label>
+    </div>
+    <div class="note" style="margin-top:8px">Działki i budynki EGiB (GUGiK) — zawsze włączone.</div>
+    <details class="bdot-legend">
+      <summary>Legenda mapy</summary>
+      <div class="leg-title">Jezdnie</div>
+      <div class="leg"><span class="line" style="border-color:#d4652f;border-top-width:4px"></span>Autostrada i ekspresowa</div>
+      <div class="leg"><span class="line" style="border-color:#e6a33c;border-top-width:4px"></span>Główna ruchu przyspieszonego</div>
+      <div class="leg"><span class="line" style="border-color:#efd06a"></span>Główna</div>
+      <div class="leg"><span class="line" style="border-color:#fff;box-shadow:0 0 0 1px #8d8680"></span>Zbiorcza i lokalna</div>
+      <div class="leg"><span class="line" style="border-color:#f6f1e8;box-shadow:0 0 0 1px #cfc6ba;border-top-width:2px"></span>Wewnętrzna</div>
+      <div class="leg-title">Budynki</div>
+      <div class="leg"><span class="swatch" style="background:#e0b89a"></span>Jednorodzinne</div>
+      <div class="leg"><span class="swatch" style="background:#c45c4c"></span>Wielorodzinne</div>
+      <div class="leg"><span class="swatch" style="background:#e2a35a"></span>Usługi, biura, handel</div>
+      <div class="leg"><span class="swatch" style="background:#e6cd6a"></span>Oświata i kultura</div>
+      <div class="leg"><span class="swatch" style="background:#e48b98"></span>Ochrona zdrowia</div>
+      <div class="leg"><span class="swatch" style="background:#b7aa96"></span>Przemysł i magazyny</div>
+      <div class="leg"><span class="swatch" style="background:#c5c8cc"></span>Garaże</div>
+    </details>
+  </fieldset>
+  <section id="pointsPanel" style="margin-top:16px">
+    <label class="title">Punkty startowe</label>
+    <div id="startPointsList" class="layers-list"><span class="note">Nie dodano punktów.</span></div>
+  </section>
+  <section id="analysisList" aria-live="polite">
+    <label class="title">Wykonane analizy</label>
+    <div id="layersList" class="layers-list"><span class="note">Brak analiz.</span></div>
+  </section>
+  <div id="status" role="status">Wybierz punkt na mapie.</div>
+
+  <dl id="results" hidden></dl>
+
+  <div id="legend" hidden>
+    <div class="bar"></div>
+    <div class="ends"><span>start</span><span id="legendEnd"></span></div>
+  </div>
+
+  <p class="note">Podkład mapy: BDOT10k © GUGiK (PUWG 1992 przeliczone na WGS84; w danych brak lasów, placów, wód i ciągów pieszych). Sieć tras: © OpenStreetMap, Overpass API. Dane drogowe są filtrowane do granic administracyjnych Poznania. Warstwa działek i budynków EGiB/KIEG GUGiK jest włączona automatycznie; nie zastępuje sieci tras. Wynik jest modelem orientacyjnym: nie uwzględnia wszystkich barier, przejść, sygnalizacji ani rzeczywistej dostępności dla osób z niepełnosprawnościami.</p>
+</aside>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+<script>
+// ---------- Ustawienia ----------
+const USERS = {
+  child:   { kmh: 3.5, name: 'Dziecko', mode: 'foot' },
+  adult:   { kmh: 5, name: 'Dorosły', mode: 'foot' },
+  senior:  { kmh: 3, name: 'Senior', mode: 'foot' },
+  blind:   { kmh: 2.5, name: 'Osoba niewidoma', mode: 'foot' },
+  cyclist: { kmh: 15, name: 'Rowerzysta', mode: 'bicycle' }
+};
+const START_VIEW = [52.4064, 16.9252]; // tu zmienisz miejsce startowe mapy
+const START_ZOOM = 12;
+// Obszar roboczy mapy obejmuje Poznań; właściwe dane tras są dodatkowo
+// filtrowane po rzeczywistej granicy administracyjnej miasta w OSM.
+const POZNAN_VIEW_BOUNDS = [[52.25, 16.68], [52.62, 17.18]];
+const POZNAN_OSM_AREA_ID = 3600165941; // relacja administracyjna Poznania 165941 + 3600000000
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter'
+];
+
+// ---------- Mapa ----------
+const map = L.map('map', { preferCanvas: true, maxZoom: 19, maxBounds: POZNAN_VIEW_BOUNDS, maxBoundsViscosity: 0.85, minZoom: 11 }).setView(START_VIEW, START_ZOOM);
+map.setMaxBounds(POZNAN_VIEW_BOUNDS);
+// Podkład: mapa BDOT10k Poznania rysowana z plików w folderze bdot-data (bez kafelków OSM).
+// Kolejność warstw od spodu: BDOT (250) -> EGiB (300) -> analizy zasięgu (400) -> znaczniki.
+const BDOT_BOUNDS = [[52.292, 16.732], [52.509, 17.072]];
+map.createPane('bdot'); map.getPane('bdot').style.zIndex = 250;
+map.createPane('egib'); map.getPane('egib').style.zIndex = 300;
+map.attributionControl.addAttribution('Podkład: BDOT10k &copy; GUGiK');
+L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+map.fitBounds(BDOT_BOUNDS, { padding: [12, 12] });
+
+const analyses = [];
+const startPoints = [];
+let activePoint = null, runId = 0, analysisCounter = 0, pointCounter = 0;
+// Pamięć podręczna sieci OSM: RAM + IndexedDB (pozostaje po ponownym otwarciu pliku).
+const roadCaches = [];
+let roadCacheDbPromise = null;
+const runBtn = document.getElementById('run');
+const statusEl = document.getElementById('status');
+const userSel = document.getElementById('userType');
+// Oficjalna, zbiorcza usługa KIEG GUGiK. Warstwy EGiB są zawsze widoczne.
+const egibLayer = L.tileLayer.wms('https://integracja.gugik.gov.pl/cgi-bin/KrajowaIntegracjaEwidencjiGruntow/wss/service/pub/guest/G2_GO_WMS/MapServer/WMSServer', {
+  layers: 'dzialki,budynki',
+  styles: '',
+  format: 'image/png',
+  transparent: true,
+  version: '1.1.1',
+  attribution: 'Dane EGiB: GUGiK / KIEG',
+  opacity: 0.9,
+  pane: 'egib',
+  maxZoom: 20
+}).addTo(map);
+
+map.on('click', e => createStartPoint(e.latlng));
+runBtn.addEventListener('click', () => activePoint ? run() : setStatus('Najpierw kliknij punkt na mapie.', true));
+userSel.addEventListener('change', updateUserHint);
+document.querySelectorAll('input[name=time]').forEach(r => r.addEventListener('change', updateUserHint));
+function updateUserHint() { const u = USERS[userSel.value]; runBtn.textContent = `Dodaj analizę: ${u.name.toLowerCase()}`; }
+updateUserHint();
+
+function createStartPoint(latlng) {
+  if (!map.getBounds().contains(latlng)) {
+    setStatus('Wybierz punkt w obszarze mapy Poznania.', true);
+    return;
+  }
+  const point = {
+    id: ++pointCounter,
+    lat: latlng.lat,
+    lng: latlng.lng,
+    marker: null
+  };
+  point.marker = L.marker(latlng, { title: `Punkt ${point.id}` }).addTo(map);
+  point.marker.bindTooltip(`Punkt ${point.id}`, { permanent: true, direction: 'top', offset: [0, -8] });
+  point.marker.on('click', event => {
+    if (event.originalEvent) L.DomEvent.stopPropagation(event.originalEvent);
+    selectStartPoint(point, false);
+  });
+  startPoints.push(point);
+  selectStartPoint(point, true);
+  refreshStartPoints();
+}
+
+function selectStartPoint(point, analyzeImmediately = false) {
+  activePoint = point;
+  runId++; // unieważnij ewentualną analizę rozpoczętą dla poprzedniego punktu
+  startPoints.forEach(p => {
+    const tooltip = p.marker.getTooltip();
+    if (tooltip) p.marker.setTooltipContent(p.id === point.id ? `Punkt ${p.id} · wybrany` : `Punkt ${p.id}`);
+    p.marker.setZIndexOffset(p.id === point.id ? 1000 : 0);
+  });
+  setStatus(`Wybrano Punkt ${point.id}. Nowe analizy zostaną przypisane do tego punktu.`);
+  refreshStartPoints();
+  if (analyzeImmediately) run();
+}
+
+function refreshStartPoints() {
+  let host = document.getElementById('startPointsList');
+  if (!host) return;
+  host.innerHTML = '';
+  if (!startPoints.length) {
+    host.innerHTML = '<span class="note">Nie dodano punktów.</span>';
+    return;
+  }
+  startPoints.forEach(point => {
+    const row = document.createElement('div');
+    row.className = 'point-item';
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.textContent = `${point.id === activePoint?.id ? '● ' : '○ '}Punkt ${point.id}`;
+    select.title = 'Wybierz ten punkt do kolejnych analiz';
+    select.style.background = point.id === activePoint?.id ? '#dcebea' : '#e9eef0';
+    select.style.color = 'var(--ink)';
+    select.addEventListener('click', () => {
+      selectStartPoint(point, false);
+      map.panTo([point.lat, point.lng]);
+    });
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Usuń';
+    remove.title = `Usuń Punkt ${point.id} i powiązane analizy`;
+    remove.addEventListener('click', () => {
+      analyses.filter(a => a.pointId === point.id).forEach(a => map.removeLayer(a.group));
+      for (let i = analyses.length - 1; i >= 0; i--) if (analyses[i].pointId === point.id) analyses.splice(i, 1);
+      map.removeLayer(point.marker);
+      const idx = startPoints.findIndex(p => p.id === point.id);
+      if (idx >= 0) startPoints.splice(idx, 1);
+      if (activePoint?.id === point.id) {
+        activePoint = startPoints[startPoints.length - 1] || null;
+        runId++;
+        setStatus(activePoint ? `Wybrano Punkt ${activePoint.id}.` : 'Wybierz punkt na mapie.');
+      }
+      refreshStartPoints();
+      refreshAnalysisList();
+    });
+    row.append(select, remove);
+    host.appendChild(row);
+  });
+}
+
+function setStatus(text, isError) {
+  statusEl.textContent = text;
+  statusEl.className = isError ? 'error' : '';
+}
+
+// ---------- Narzędzia ----------
+function hav(a, b) { // odległość w metrach między [lat, lon]
+  const R = 6371000, rad = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * rad, dLon = (b[1] - a[1]) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const fmt = (n, d = 0) => n.toLocaleString('pl-PL', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+class Heap {
+  constructor() { this.a = []; }
+  get size() { return this.a.length; }
+  push(k, v) {
+    const a = this.a; a.push([k, v]); let i = a.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; }
+  }
+  pop() {
+    const a = this.a, top = a[0], last = a.pop();
+    if (a.length) {
+      a[0] = last; let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1; let m = i;
+        if (l < a.length && a[l][0] < a[m][0]) m = l;
+        if (r < a.length && a[r][0] < a[m][0]) m = r;
+        if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m;
+      }
+    }
+    return top;
+  }
+}
+
+// ---------- Dane z OpenStreetMap + trwała pamięć podręczna ----------
+// Dane są zapisywane lokalnie w przeglądarce. Kolejne analizy w pobranym
+// obszarze korzystają z tych samych danych, bez ponownego odpytywania Overpass.
+function openRoadCacheDb() {
+  if (!('indexedDB' in window)) return Promise.resolve(null);
+  if (roadCacheDbPromise) return roadCacheDbPromise;
+  roadCacheDbPromise = new Promise(resolve => {
+    const request = indexedDB.open('zasieg-osm-cache-poznan-v2', 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('roadData')) db.createObjectStore('roadData', { keyPath: 'id' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+  return roadCacheDbPromise;
+}
+
+async function readRoadCache() {
+  const db = await openRoadCacheDb();
+  if (!db) return [];
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction('roadData', 'readonly');
+      const req = tx.objectStore('roadData').getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    } catch { resolve([]); }
+  });
+}
+
+async function saveRoadCache(entry) {
+  const db = await openRoadCacheDb();
+  if (!db) return false;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction('roadData', 'readwrite');
+      const store = tx.objectStore('roadData');
+      store.put(entry);
+      tx.oncomplete = async () => {
+        // Ogranicz rozmiar lokalnej bazy do 12 najnowszych obszarów.
+        const all = await readRoadCache();
+        if (all.length > 12) {
+          all.sort((a,b) => (b.savedAt || 0) - (a.savedAt || 0));
+          const remove = all.slice(12).map(x => x.id);
+          try {
+            const cleanup = db.transaction('roadData', 'readwrite');
+            remove.forEach(id => cleanup.objectStore('roadData').delete(id));
+          } catch {}
+        }
+        resolve(true);
+      };
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch { resolve(false); }
+  });
+}
+
+function cacheCovers(entry, lat, lon, neededRadius, mode) {
+  return entry.scope === 'poznan' && entry.mode === mode && hav([entry.lat, entry.lon], [lat, lon]) + neededRadius <= entry.radius;
+}
+
+async function findCachedRoadGraph(lat, lon, neededRadius, mode) {
+  // Najpierw pamięć RAM.
+  let entry = roadCaches.find(x => cacheCovers(x, lat, lon, neededRadius, mode));
+  if (entry) return entry;
+  // Następnie pamięć trwała przeglądarki.
+  const stored = await readRoadCache();
+  stored.sort((a,b) => (b.savedAt || 0) - (a.savedAt || 0));
+  for (const item of stored) {
+    if (!cacheCovers(item, lat, lon, neededRadius, mode)) continue;
+    entry = { ...item, graph: buildGraph(item.data) };
+    roadCaches.push(entry);
+    return entry;
+  }
+  return null;
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function fetchRoads(lat, lon, r, mode) {
+  const filter = mode === 'bicycle'
+    ? '["highway"]["highway"!~"motorway|motorway_link|construction|proposed|raceway|steps|footway|pedestrian|corridor"]["bicycle"!="no"]["access"!~"private|no"]'
+    : '["highway"]["highway"!~"motorway|motorway_link|construction|proposed|raceway|bus_guideway|escape"]["foot"!="no"]["access"!~"private|no"]';
+  // Zapytanie jest ograniczone do obszaru administracyjnego Poznania (relacja OSM 165941).
+  // Filtry around + area działają łącznie: pobieramy tylko drogi w zasięgu punktu
+  // i jednocześnie położone w granicach miasta.
+  const q = `[out:json][timeout:50];area(${POZNAN_OSM_AREA_ID})->.poznan;way${filter}(around:${Math.ceil(r)},${lat},${lon})(area.poznan);(._;>;);out body qt;`;
+  const errors = [];
+
+  for (const baseUrl of OVERPASS) {
+    // GET jako pierwszy; POST jako alternatywa. Po błędach limitu/serwera
+    // krótka przerwa ogranicza ryzyko ponownego trafienia w limit.
+    for (const method of ['GET', 'POST']) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 42000);
+        try {
+          const options = { method, mode: 'cors', headers: { 'Accept': 'application/json' }, signal: controller.signal };
+          let url = baseUrl;
+          if (method === 'GET') url += '?data=' + encodeURIComponent(q);
+          else {
+            options.headers['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
+            options.body = 'data=' + encodeURIComponent(q);
+          }
+          const res = await fetch(url, options);
+          const body = await res.text();
+          if (!res.ok) {
+            const detail = body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 130);
+            const err = new Error(`HTTP ${res.status}${detail ? ': ' + detail : ''}`);
+            err.status = res.status;
+            throw err;
+          }
+          let data;
+          try { data = JSON.parse(body); }
+          catch { throw new Error('serwer zwrócił odpowiedź inną niż JSON (możliwy HTML/CORS/proxy)'); }
+          if (!data || !Array.isArray(data.elements)) throw new Error('odpowiedź nie zawiera elementów OSM');
+          if (!data.elements.some(el => el.type === 'way')) throw new Error('w pobranym obszarze nie znaleziono dróg');
+          return data;
+        } catch (err) {
+          const reason = err.name === 'AbortError' ? 'timeout po 42 s' : (err.message || String(err));
+          errors.push(`${new URL(baseUrl).hostname} ${method}${attempt ? ' ponowienie' : ''}: ${reason}`);
+          const retryable = err.name === 'AbortError' || [429, 502, 503, 504].includes(err.status);
+          if (attempt === 0 && retryable) await sleep(err.status === 429 ? 2500 : 1200);
+          else break;
+        } finally { clearTimeout(timeout); }
+      }
+    }
+  }
+  throw new Error('Nie udało się pobrać sieci dróg OSM. Możliwe przeciążenie Overpass lub blokada połączenia. Spróbuj ponownie za chwilę. Szczegóły: ' + errors.join(' | '));
+}
+
+function buildGraph(data) {
+  const nodes = new Map(), adj = new Map();
+  for (const el of data.elements) if (el.type === 'node') nodes.set(el.id, [el.lat, el.lon]);
+  const link = (a, b, d) => { if (!adj.has(a)) adj.set(a, []); adj.get(a).push([b, d]); };
+  for (const w of data.elements) {
+    if (w.type !== 'way') continue;
+    for (let i = 0; i < w.nodes.length - 1; i++) {
+      const a = w.nodes[i], b = w.nodes[i + 1], na = nodes.get(a), nb = nodes.get(b);
+      if (!na || !nb) continue;
+      const d = hav(na, nb);
+      link(a, b, d); link(b, a, d);
+    }
+  }
+  return { nodes, adj };
+}
+
+// ---------- Najkrótsze ścieżki (Dijkstra) ----------
+function dijkstra(g, startNode, offset, maxD) {
+  const dist = new Map([[startNode, offset]]), heap = new Heap();
+  heap.push(offset, startNode);
+  while (heap.size) {
+    const [d, u] = heap.pop();
+    if (d > dist.get(u)) continue;
+    for (const [v, w] of g.adj.get(u) || []) {
+      const nd = d + w;
+      if (nd <= maxD && nd < (dist.has(v) ? dist.get(v) : Infinity)) { dist.set(v, nd); heap.push(nd, v); }
+    }
+  }
+  return dist;
+}
+
+// ---------- Główna analiza ----------
+async function run() {
+  if (!activePoint) return;
+  const start = { lat: activePoint.lat, lng: activePoint.lng };
+  const sourcePointId = activePoint.id;
+  const minutes = +document.querySelector('input[name=time]:checked').value;
+  const sp = USERS[userSel.value];
+  const mPerMin = sp.kmh * 1000 / 60;
+  const maxD = mPerMin * minutes;
+  const token = ++runId;
+  runBtn.disabled = true;
+  try {
+    const radius = Math.ceil(maxD * 1.15 + 120);
+    let cached = await findCachedRoadGraph(start.lat, start.lng, radius, sp.mode);
+    if (!cached) {
+      setStatus('Pobieranie sieci dróg OSM… (pierwsze pobranie tego obszaru może potrwać)');
+      const data = await fetchRoads(start.lat, start.lng, radius, sp.mode);
+      if (token !== runId || activePoint?.id !== sourcePointId) return;
+      cached = {
+        id: `poznan_${sp.mode}_${start.lat.toFixed(5)}_${start.lng.toFixed(5)}_${radius}`,
+        scope: 'poznan', lat: start.lat, lon: start.lng, radius, mode: sp.mode,
+        data, graph: buildGraph(data), savedAt: Date.now()
+      };
+      roadCaches.push(cached);
+      // Zapis w tle: nie blokuje wykonania analizy, a dane zostaną na przyszłość.
+      saveRoadCache({ id: cached.id, scope: 'poznan', lat: cached.lat, lon: cached.lon, radius: cached.radius,
+        mode: cached.mode, data: cached.data, savedAt: cached.savedAt });
+    } else {
+      setStatus('Wykorzystuję lokalnie zapisaną sieć dróg OSM…');
+    }
+    if (token !== runId || activePoint?.id !== sourcePointId) return;
+    setStatus('Liczenie zasięgu…');
+    await new Promise(r => setTimeout(r, 20));
+    const g = cached.graph;
+
+    let best = null, snap = Infinity;
+    for (const id of g.adj.keys()) {
+      const d = hav([start.lat, start.lng], g.nodes.get(id));
+      if (d < snap) { snap = d; best = id; }
+    }
+    if (best === null) throw new Error('W pobliżu tego punktu nie ma dróg w danych OSM.');
+    if (snap > maxD) throw new Error('Najbliższa droga jest dalej niż zasięg (' + fmt(snap) + ' m). Wybierz punkt bliżej ulicy.');
+
+    const dist = dijkstra(g, best, snap, maxD);
+    if (token !== runId || activePoint?.id !== sourcePointId) return;
+    render(g, dist, maxD, mPerMin, minutes, sp, snap, [start.lat, start.lng], g.nodes.get(best), sourcePointId);
+    setStatus('Analiza dodana. Możesz wybrać innego użytkownika lub czas i dodać kolejną warstwę.');
+  } catch (err) {
+    if (token === runId) setStatus(err.message, true);
+  } finally {
+    if (token === runId) runBtn.disabled = false;
+  }
+}
+
+// ---------- Rysowanie wyniku ----------
+function render(g, dist, maxD, mPerMin, minutes, sp, snap, startPt, snapPt, sourcePointId) {
+  const group = L.layerGroup();
+  const color = ['#247b83','#b46a38','#6b7fb8','#8a6c9e','#4d8a5b','#bd8b35'][(analysisCounter++) % 6];
+  const BUCKETS = 8, buckets = Array.from({ length: BUCKETS }, () => []);
+  const hullPts = [];
+  let roadLen = 0;
+
+  const colorFor = i => color;
+  const bucketOf = d => Math.min(BUCKETS - 1, Math.floor((d / maxD) * BUCKETS));
+  const sample = (a, b, len) => { // punkty co ok. 80 m do obrysu
+    const n = Math.max(1, Math.ceil(len / 80));
+    for (let i = 0; i <= n; i++) hullPts.push(lerp(a, b, i / n));
+  };
+
+  for (const [u, nbrs] of g.adj) {
+    if (!dist.has(u)) continue;
+    const pu = g.nodes.get(u), du = dist.get(u), ru = maxD - du;
+    for (const [v, w] of nbrs) {
+      if (!(u < v || !dist.has(v))) continue; // każdą krawędź raz
+      const pv = g.nodes.get(v), rv = dist.has(v) ? maxD - dist.get(v) : -1;
+      if (rv >= 0 && ru + rv >= w) { // cały odcinek w zasięgu
+        buckets[bucketOf(Math.min(du, dist.get(v)))].push([pu, pv]);
+        roadLen += w; sample(pu, pv, w);
+      } else {
+        if (ru > 0) {
+          const L1 = Math.min(ru, w), end = lerp(pu, pv, L1 / w);
+          buckets[bucketOf(du)].push([pu, end]);
+          roadLen += L1; sample(pu, end, L1);
+        }
+        if (rv > 0) {
+          const L2 = Math.min(rv, w), end = lerp(pv, pu, L2 / w);
+          buckets[bucketOf(dist.get(v))].push([pv, end]);
+          roadLen += L2; sample(pv, end, L2);
+        }
+      }
+    }
+  }
+
+  // obszar (obrys) wokół dostępnych dróg
+  let areaHa = null;
+  try {
+    let pts = hullPts;
+    if (pts.length > 5000) { const step = Math.ceil(pts.length / 5000); pts = pts.filter((_, i) => i % step === 0); }
+    const fc = turf.featureCollection(pts.map(p => turf.point([p[1], p[0]])));
+    let poly = null;
+    try { poly = turf.concave(fc, { maxEdge: 0.25, units: 'kilometers' }); } catch (e) { poly = null; }
+    if (!poly) poly = turf.convex(fc);
+    if (poly) {
+      areaHa = turf.area(poly) / 10000;
+      L.geoJSON(poly, { style: { color, weight: 1.5, opacity: 0.75, fillColor: color, fillOpacity: 0.13 } }).addTo(group);
+    }
+  } catch (e) { /* obrys jest dodatkiem, brak nie przerywa analizy */ }
+
+  // drogi pokolorowane według czasu dojścia
+  buckets.forEach((segs, i) => {
+    if (segs.length) L.polyline(segs, { color: colorFor(i), weight: 3, opacity: 0.9, interactive: false }).addTo(group);
+  });
+
+  // Bez kropek na skrzyżowaniach i bez gęstych znaczników granicy.
+  if (snap > 15) L.polyline([startPt, snapPt], { color, weight: 2, dashArray: '4 5', opacity: 0.8 }).addTo(group);
+
+  // wyniki w panelu
+  const rows = [
+    ['Użytkownik', `${sp.name} (${fmt(sp.kmh, 1)} km/h)`],
+    ['Czas analizy', `${minutes} min`],
+    ['Maks. droga po sieci', `${fmt(maxD)} m`],
+    ['Długość dróg w zasięgu', `${fmt(roadLen / 1000, 1)} km`],
+    ['Obszar zasięgu', areaHa === null ? 'brak' : `${fmt(areaHa, 1)} ha`],
+    ['Do najbliższej drogi', `${fmt(snap)} m`]
+  ];
+  const dl = document.getElementById('results');
+  dl.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  dl.hidden = false;
+  document.getElementById('legendEnd').textContent = `${minutes} min`;
+  document.getElementById('legend').hidden = false;
+
+  group.addTo(map);
+  const analysis = { id: analysisCounter, pointId: sourcePointId, name: `Punkt ${sourcePointId} · ${sp.name} · ${minutes} min · ${fmt(sp.kmh,1)} km/h`, color, group, visible: true };
+  analyses.push(analysis);
+  refreshAnalysisList();
+  const b = L.latLngBounds(hullPts.length ? hullPts : [startPt]);
+  map.fitBounds(b.pad(0.15), { animate: true, maxZoom: 17 });
+}
+
+function restackAnalysisLayers() {
+  // Ponowne dodanie grup w ustalonej kolejności ustawia kolejność rysowania Leaflet.
+  // EGiB pozostaje niezależną, stale włączoną warstwą bazową.
+  analyses.forEach(a => {
+    if (map.hasLayer(a.group)) map.removeLayer(a.group);
+  });
+  analyses.forEach(a => {
+    if (a.visible) a.group.addTo(map);
+  });
+}
+
+function recolorAnalysis(analysis, color, row) {
+  analysis.color = color;
+  analysis.group.eachLayer(layer => {
+    if (typeof layer.setStyle === 'function') {
+      layer.setStyle({ color, fillColor: color });
+    }
+  });
+  const swatch = row.querySelector('.analysis-swatch');
+  if (swatch) swatch.style.background = color;
+}
+
+function refreshAnalysisList() {
+  const host = document.getElementById('layersList');
+  host.innerHTML = '';
+  if (!startPoints.length) {
+    host.innerHTML = '<span class="note">Najpierw dodaj punkt startowy.</span>';
+    return;
+  }
+
+  // Zestawienie jest pogrupowane według punktów startowych.
+  // Kolejność analiz w obrębie grupy pozostaje zgodna z kolejnością warstw.
+  startPoints.forEach(point => {
+    const groupBox = document.createElement('section');
+    groupBox.className = 'analysis-point-group';
+
+    const heading = document.createElement('div');
+    heading.className = 'analysis-point-heading' + (activePoint?.id === point.id ? ' active' : '');
+    const pointName = document.createElement('span');
+    pointName.textContent = `Punkt ${point.id}`;
+    const choosePoint = document.createElement('button');
+    choosePoint.type = 'button';
+    choosePoint.textContent = activePoint?.id === point.id ? 'Wybrany' : 'Wybierz';
+    choosePoint.addEventListener('click', () => {
+      selectStartPoint(point, false);
+      map.panTo([point.lat, point.lng]);
+    });
+    heading.append(pointName, choosePoint);
+    groupBox.appendChild(heading);
+
+    const pointAnalyses = analyses
+      .map((analysis, globalIndex) => ({ analysis, globalIndex }))
+      .filter(item => item.analysis.pointId === point.id);
+
+    if (!pointAnalyses.length) {
+      const empty = document.createElement('div');
+      empty.className = 'analysis-point-empty';
+      empty.textContent = 'Brak analiz dla tego punktu.';
+      groupBox.appendChild(empty);
+    }
+
+    pointAnalyses.forEach(({ analysis: a, globalIndex: index }) => {
+      const row = document.createElement('div'); row.className = 'analysis-item';
+
+      const check = document.createElement('input'); check.type = 'checkbox'; check.checked = a.visible;
+      check.setAttribute('aria-label', `Pokaż warstwę ${a.name}`);
+      check.addEventListener('change', () => {
+        a.visible = check.checked;
+        if (a.visible) a.group.addTo(map); else map.removeLayer(a.group);
+        restackAnalysisLayers();
+      });
+
+      const label = document.createElement('span'); label.className = 'analysis-label';
+      const swatch = document.createElement('span');
+      swatch.className = 'analysis-swatch'; swatch.style.background = a.color;
+      label.append(swatch, document.createTextNode(` ${a.name.replace(/^Punkt \d+ · /, '')}`));
+
+      const colorPicker = document.createElement('input');
+      colorPicker.type = 'color'; colorPicker.className = 'analysis-color';
+      colorPicker.value = a.color;
+      colorPicker.title = `Zmień kolor analizy: ${a.name}`;
+      colorPicker.setAttribute('aria-label', `Zmień kolor analizy ${a.name}`);
+      colorPicker.addEventListener('input', () => recolorAnalysis(a, colorPicker.value, row));
+
+      const actions = document.createElement('div'); actions.className = 'analysis-actions';
+      const up = document.createElement('button'); up.type = 'button'; up.textContent = '↑';
+      up.title = 'Przenieś warstwę wyżej'; up.setAttribute('aria-label', `Przenieś warstwę ${a.name} wyżej`);
+      const samePointIndexes = pointAnalyses.map(item => item.globalIndex);
+      const positionInPoint = samePointIndexes.indexOf(index);
+      up.disabled = positionInPoint === samePointIndexes.length - 1;
+      up.addEventListener('click', () => {
+        if (up.disabled) return;
+        const otherIndex = samePointIndexes[positionInPoint + 1];
+        [analyses[index], analyses[otherIndex]] = [analyses[otherIndex], analyses[index]];
+        restackAnalysisLayers(); refreshAnalysisList();
+      });
+
+      const down = document.createElement('button'); down.type = 'button'; down.textContent = '↓';
+      down.title = 'Przenieś warstwę niżej'; down.setAttribute('aria-label', `Przenieś warstwę ${a.name} niżej`);
+      down.disabled = positionInPoint === 0;
+      down.addEventListener('click', () => {
+        if (down.disabled) return;
+        const otherIndex = samePointIndexes[positionInPoint - 1];
+        [analyses[index], analyses[otherIndex]] = [analyses[otherIndex], analyses[index]];
+        restackAnalysisLayers(); refreshAnalysisList();
+      });
+
+      const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Usuń';
+      remove.addEventListener('click', () => {
+        map.removeLayer(a.group); analyses.splice(index, 1);
+        restackAnalysisLayers(); refreshAnalysisList();
+      });
+      actions.append(up, down);
+      row.append(check, label, colorPicker, actions, remove);
+      groupBox.appendChild(row);
+    });
+
+    host.appendChild(groupBox);
+  });
+}
+
+// ---------- Podkład BDOT10k ----------
+// Dane z folderu bdot-data/ (ten folder musi leżeć obok pliku HTML).
+// Podkład jest tylko tłem: nie reaguje na kliknięcia, więc kliknięcie zawsze dodaje punkt startowy.
+const bdotStatusEl = document.getElementById('bdotStatus');
+function setBdotStatus(text, isError) {
+  bdotStatusEl.textContent = text;
+  bdotStatusEl.style.color = isError ? '#a32a1a' : '';
+}
+const bdotRenderer = L.canvas({ pane: 'bdot', padding: 0.5 });
+
+const ROAD = {
+  A:  { color: '#d4652f', casing: '#8a3d18', weight: 4.5, pad: 2.2 },
+  S:  { color: '#e07a32', casing: '#8a3d18', weight: 4, pad: 2 },
+  GP: { color: '#e6a33c', casing: '#8d6424', weight: 3.6, pad: 1.8 },
+  G:  { color: '#efd06a', casing: '#8a7040', weight: 3.2, pad: 1.6 },
+  Z:  { color: '#fffdf8', casing: '#8d8680', weight: 2.6, pad: 1.5 },
+  L:  { color: '#fffdf8', casing: '#a39c94', weight: 1.8, pad: 1.3 },
+  W:  { color: '#f6f1e8', casing: '#cfc6ba', weight: 1.1, pad: 0.8 }
+};
+const ROAD_RANK = { W: 0, L: 1, Z: 2, G: 3, GP: 4, S: 5, A: 6 };
+
+const bdotGroups = { zab: L.layerGroup(), poz: L.layerGroup(), pozMid: L.layerGroup(),
+                     ska: L.layerGroup(), tor: L.layerGroup(), dro: L.layerGroup(), bud: L.layerGroup() };
+const bdotWant = { zab: true, poz: true, ska: true, tor: true, dro: true, bud: true };
+let bdotBuildingsReady = false, bdotReliefReady = false;
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = src; el.onload = () => resolve(); el.onerror = () => reject(new Error(src));
+    document.body.appendChild(el);
+  });
+}
+function roadKind(f) {
+  const t = (f.properties.klasa || '').toLowerCase();
+  if (t.startsWith('autostrada')) return 'A';
+  if (t.startsWith('droga ekspresowa')) return 'S';
+  if (t.startsWith('droga główna ruchu')) return 'GP';
+  if (t.startsWith('droga główna')) return 'G';
+  if (t.startsWith('droga zbiorcza')) return 'Z';
+  if (t.startsWith('droga lokalna')) return 'L';
+  return 'W';
+}
+function zabudowaColor(rodzaj) {
+  const r = (rodzaj || '').toLowerCase();
+  if (r.startsWith('jednorodzinna')) return '#f4e4d4';
+  if (r.startsWith('wielorodzinna')) return '#ecd4c6';
+  if (r.startsWith('handlowo')) return '#f3e2c2';
+  if (r.startsWith('przemys')) return '#e3e0d4';
+  return '#efe6da';
+}
+function budColors(funkcja) {
+  const t = (funkcja || '').toLowerCase();
+  if (t.includes('wielorodzin')) return ['#c45c4c', '#7d3b32'];
+  if (t.includes('jednorodzin') || t.includes('letnisk') || t.includes('kemping')) return ['#e0b89a', '#8d6248'];
+  if (t.includes('gara')) return ['#c5c8cc', '#6e7378'];
+  if (t.includes('gospodarcz')) return ['#d2c2a4', '#7a6a4e'];
+  if (t.includes('magazyn') || t.includes('produkcyj') || t.includes('warsztat') || t.includes('silos')) return ['#b7aa96', '#6d6254'];
+  if (t.includes('szko') || t.includes('przedszk') || t.includes('uczel') || t.includes('kultur') || t.includes('bibliotek')) return ['#e6cd6a', '#8a7030'];
+  if (t.includes('szpital') || t.includes('zdrow') || t.includes('aptek')) return ['#e48b98', '#8a4450'];
+  if (t.includes('kości') || t.includes('kosci') || t.includes('kaplic')) return ['#a894d0', '#5c4e86'];
+  if (t.includes('handl') || t.includes('usług') || t.includes('uslug') || t.includes('firm') || t.includes('biurow') || t.includes('towarow')) return ['#e2a35a', '#8a5e2c'];
+  if (t.includes('hotel') || t.includes('restaurac') || t.includes('hostel')) return ['#e08a4a', '#8a4e24'];
+  if (t.includes('transformator')) return ['#b7bcc4', '#5c6570'];
+  return ['#d0b2a4', '#7a564c'];
+}
+function isIndexContour(h) {
+  return typeof h === 'number' && Math.abs(h / 5 - Math.round(h / 5)) < 0.02;
+}
+
+function showBdotGroup(name, on) {
+  if (on) bdotGroups[name].addTo(map);
+  else if (map.hasLayer(bdotGroups[name])) map.removeLayer(bdotGroups[name]);
+}
+function syncBdotContours() {
+  if (!bdotReliefReady) return;
+  showBdotGroup('poz', bdotWant.poz);
+  showBdotGroup('ska', bdotWant.ska);
+  showBdotGroup('pozMid', bdotWant.poz && map.getZoom() >= 14);
+}
+function syncBdotBuildings() {
+  if (!bdotBuildingsReady) return;
+  showBdotGroup('bud', bdotWant.bud && map.getZoom() >= 15);
+}
+[['l-zab', 'zab'], ['l-tor', 'tor'], ['l-dro', 'dro']].forEach(([id, key]) =>
+  document.getElementById(id).addEventListener('change', e => { bdotWant[key] = e.target.checked; showBdotGroup(key, bdotWant[key]); }));
+[['l-poz', 'poz'], ['l-ska', 'ska']].forEach(([id, key]) =>
+  document.getElementById(id).addEventListener('change', e => { bdotWant[key] = e.target.checked; syncBdotContours(); }));
+document.getElementById('l-bud').addEventListener('change', e => { bdotWant.bud = e.target.checked; syncBdotBuildings(); });
+map.on('zoomend', () => { syncBdotContours(); syncBdotBuildings(); });
+
+function drawZabudowa() {
+  bdotGroups.zab.addLayer(L.geoJSON(window.BDOT_PTZB, {
+    renderer: bdotRenderer, interactive: false,
+    style: f => ({ color: '#e4d5c6', weight: 0.4, fillColor: zabudowaColor(f.properties.rodzaj), fillOpacity: 0.95 })
+  }));
+  if (bdotWant.zab) bdotGroups.zab.addTo(map);
+}
+function drawRoads() {
+  const features = window.BDOT_JEZDNIE.features.slice().sort((a, b) => ROAD_RANK[roadKind(a)] - ROAD_RANK[roadKind(b)]);
+  const data = { type: 'FeatureCollection', features };
+  bdotGroups.dro.addLayer(L.geoJSON(data, {
+    renderer: bdotRenderer, interactive: false,
+    style: f => { const sp = ROAD[roadKind(f)]; return { color: sp.casing, weight: sp.weight + sp.pad, lineCap: 'round', lineJoin: 'round' }; }
+  }));
+  bdotGroups.dro.addLayer(L.geoJSON(data, {
+    renderer: bdotRenderer, interactive: false,
+    style: f => { const sp = ROAD[roadKind(f)]; return { color: sp.color, weight: sp.weight, lineCap: 'round', lineJoin: 'round' }; }
+  }));
+  if (bdotWant.dro) bdotGroups.dro.addTo(map);
+}
+function drawRails() {
+  bdotGroups.tor.addLayer(L.geoJSON(window.BDOT_TORY, {
+    renderer: bdotRenderer, interactive: false,
+    style: { color: '#3e4650', weight: 1.6, lineCap: 'butt' }
+  }));
+  if (bdotWant.tor) bdotGroups.tor.addTo(map);
+}
+function drawRelief() {
+  const index = [], mid = [], slopes = [];
+  for (const f of window.BDOT_RZEZBA.features) {
+    const rodzaj = (f.properties.rodzaj || '').toLowerCase();
+    if (rodzaj.startsWith('skarpa')) slopes.push(f);
+    else if (isIndexContour(f.properties.wysokosc)) index.push(f);
+    else mid.push(f);
+  }
+  const fc = features => ({ type: 'FeatureCollection', features });
+  const contour = isIndex => ({ color: isIndex ? '#6e5b45' : '#b3a48e', weight: isIndex ? 1.25 : 0.7, opacity: isIndex ? 0.9 : 0.75 });
+  bdotGroups.ska.addLayer(L.geoJSON(fc(slopes), { renderer: bdotRenderer, interactive: false, style: { color: '#7a6248', weight: 1.2, opacity: 0.85 } }));
+  bdotGroups.poz.addLayer(L.geoJSON(fc(index), { renderer: bdotRenderer, interactive: false, style: contour(true) }));
+  bdotGroups.pozMid.addLayer(L.geoJSON(fc(mid), { renderer: bdotRenderer, interactive: false, style: contour(false) }));
+  bdotReliefReady = true;
+  syncBdotContours();
+}
+function drawBuildings() {
+  bdotGroups.bud.addLayer(L.geoJSON(window.BDOT_BUDYNKI, {
+    renderer: bdotRenderer, interactive: false,
+    style: f => { const c = budColors(f.properties.funkcja); return { color: c[1], weight: 0.6, fillColor: c[0], fillOpacity: 0.94 }; }
+  }));
+  bdotBuildingsReady = true;
+  syncBdotBuildings();
+}
+
+(async function loadBdot() {
+  const steps = [
+    ['zabudowa', 'bdot-data/ptzb.js', drawZabudowa],
+    ['jezdnie', 'bdot-data/jezdnie.js', drawRoads],
+    ['tory', 'bdot-data/tory.js', drawRails],
+    ['poziomice', 'bdot-data/rzezba.js', drawRelief],
+    ['budynki', 'bdot-data/budynki.js', drawBuildings]
+  ];
+  const failed = [];
+  for (const [label, file, draw] of steps) {
+    setBdotStatus('Wczytywanie: ' + label + '…');
+    try { await loadScript(file); draw(); }
+    catch (err) { failed.push(label); }
+  }
+  if (failed.length) setBdotStatus('Nie wczytano: ' + failed.join(', ') + '. Umieść folder bdot-data obok pliku HTML i otwórz stronę przez Live Server.', true);
+  else setBdotStatus('Mapa BDOT10k wczytana.');
+})();
+
+</script>
+</body>
+</html>
