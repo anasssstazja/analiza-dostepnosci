@@ -106,27 +106,36 @@ function wrapText(g, text, x, y, maxW, lineH) {
   return y;
 }
 
-function pdfFromJpeg(jpeg, wPx, hPx, wPt, hPt) {
+function pdfFromPages(pages) {
   const enc = new TextEncoder(), parts = [], offsets = [];
   let len = 0;
   const push = d => { const b = typeof d === 'string' ? enc.encode(d) : d; parts.push(b); len += b.length; };
   const obj = (n, body) => { offsets[n] = len; push(`${n} 0 obj\n${body}\nendobj\n`); };
+  const totalObjs = 2 + pages.length * 3;
+  const kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
   push('%PDF-1.4\n');
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
-  obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wPt} ${hPt}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
-  offsets[4] = len;
-  push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${wPx} /Height ${hPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`);
-  push(jpeg); push('\nendstream\nendobj\n');
-  const content = `q ${wPt} 0 0 ${hPt} 0 0 cm /Im0 Do Q`;
-  obj(5, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  obj(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
+  pages.forEach((pg, i) => {
+    const pId = 3 + i * 3, imId = 4 + i * 3, csId = 5 + i * 3;
+    obj(pId, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.wPt} ${pg.hPt}] /Resources << /XObject << /Im0 ${imId} 0 R >> >> /Contents ${csId} 0 R >>`);
+    offsets[imId] = len;
+    push(`${imId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.wPx} /Height ${pg.hPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpeg.length} >>\nstream\n`);
+    push(pg.jpeg); push('\nendstream\nendobj\n');
+    const content = `q ${pg.wPt} 0 0 ${pg.hPt} 0 0 cm /Im0 Do Q`;
+    obj(csId, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  });
   const xref = len;
-  let x = 'xref\n0 6\n0000000000 65535 f \n';
-  for (let n = 1; n <= 5; n++) x += String(offsets[n]).padStart(10, '0') + ' 00000 n \n';
-  push(x + `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  let x = `xref\n0 ${totalObjs + 1}\n0000000000 65535 f \n`;
+  for (let n = 1; n <= totalObjs; n++) x += String(offsets[n]).padStart(10, '0') + ' 00000 n \n';
+  push(x + `trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
   const out = new Uint8Array(len); let pos = 0;
   for (const p of parts) { out.set(p, pos); pos += p.length; }
   return out;
+}
+
+function pdfFromJpeg(jpeg, wPx, hPx, wPt, hPt) {
+  return pdfFromPages([{ jpeg, wPx, hPx, wPt, hPt }]);
 }
 
 function pdfTitleFor(shown) {
@@ -544,6 +553,278 @@ async function generatePdfDocument(rect, fixedScale) {
   }
 }
 
+// ---------- Eksport tabeli porównania statystyk do PDF ----------
+function fitLabel(g, text, maxW) {
+  const s = String(text);
+  if (g.measureText(s).width <= maxW) return s;
+  let lo = 0, hi = s.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (g.measureText(s.slice(0, mid) + '…').width <= maxW) lo = mid;
+    else hi = mid - 1;
+  }
+  return s.slice(0, Math.max(1, lo)) + '…';
+}
+
+async function exportStatsPdf() {
+  if (!analyses.length) return showMapToast('Najpierw wykonaj przynajmniej jedną analizę', 'error', 2800);
+  showMapToast('Przygotowanie tabeli statystyk PDF…', 'busy');
+  await new Promise(r => setTimeout(r, 30));
+
+  try {
+    const PW = 1754, PH = 1240, M = 60, W = PW - 2 * M;
+    const FONT = 'system-ui, "Segoe UI", Arial, sans-serif';
+    const dateStr = new Date().toLocaleDateString('pl-PL') + ', ' + new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+
+    // Grupuj wszystkie wykonane analizy według punktów
+    const groups = [];
+    const flatItems = [];
+    for (const point of startPoints) {
+      const list = analyses.filter(a => a.pointId === point.id).slice().reverse();
+      if (!list.length) continue;
+      groups.push({ point, list });
+      list.forEach(a => flatItems.push({ point, a }));
+    }
+    if (!groups.length) return showMapToast('Brak analiz przypisanych do punktów', 'error', 2600);
+
+    const canvases = [];
+    let g = null, y = 0;
+
+    function startPage(isFirst) {
+      const c = document.createElement('canvas');
+      c.width = PW; c.height = PH;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, PW, PH);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      canvases.push(c);
+      g = ctx;
+
+      if (isFirst) {
+        g.fillStyle = '#13202a'; g.font = `700 40px ${FONT}`;
+        g.fillText('Porównanie statystyk dostępności', M, 84);
+        g.fillStyle = '#637481'; g.font = `22px ${FONT}`;
+        g.fillText(`Poznań · ${groups.length} pkt · ${flatItems.length} analiz · ${dateStr}`, M, 118);
+        g.strokeStyle = '#dce4e8'; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(M, 136); g.lineTo(PW - M, 136); g.stroke();
+        y = 160;
+      } else {
+        g.fillStyle = '#637481'; g.font = `600 20px ${FONT}`;
+        g.fillText(`Porównanie statystyk dostępności · Poznań · ${dateStr}`, M, 74);
+        g.strokeStyle = '#dce4e8'; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(M, 90); g.lineTo(PW - M, 90); g.stroke();
+        y = 114;
+      }
+    }
+
+    const COLS = [
+      { title: 'Profil użytkownika', w: 374, align: 'left' },
+      { title: 'Prędkość',           w: 180, align: 'right' },
+      { title: 'Czas',               w: 150, align: 'right' },
+      { title: 'Maks. dystans',      w: 230, align: 'right' },
+      { title: 'Długość dróg',       w: 240, align: 'right' },
+      { title: 'Obszar zasięgu',     w: 230, align: 'right' },
+      { title: 'Dojście do drogi',   w: 230, align: 'right' }
+    ];
+
+    function drawTableHeader() {
+      const h = 44;
+      g.fillStyle = '#13202a';
+      g.fillRect(M, y, W, h);
+      g.fillStyle = '#ffffff';
+      g.font = `700 18px ${FONT}`;
+      g.textBaseline = 'middle';
+      let x = M;
+      for (const col of COLS) {
+        g.textAlign = col.align;
+        const tx = col.align === 'left' ? x + 16 : x + col.w - 16;
+        g.fillText(col.title, tx, y + h / 2 + 1);
+        x += col.w;
+      }
+      g.textAlign = 'left';
+      g.textBaseline = 'alphabetic';
+      y += h;
+    }
+
+    function ensureSpace(needed, repeatTableHeader = false) {
+      if (y + needed <= PH - 88) return;
+      startPage(false);
+      if (repeatTableHeader) drawTableHeader();
+    }
+
+    // 1) Tabela podzielona na punkty
+    startPage(true);
+    drawTableHeader();
+
+    for (const grp of groups) {
+      const { point, list } = grp;
+      ensureSpace(44 + 42, true);
+
+      // Pasek nagłówka punktu
+      const ph = 42;
+      g.fillStyle = '#e6f3f3';
+      g.fillRect(M, y, W, ph);
+      g.fillStyle = '#0d6e6e';
+      g.fillRect(M, y, 5, ph);
+
+      g.beginPath(); g.arc(M + 26, y + ph / 2, 13, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffffff'; g.font = `700 16px ${FONT}`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(pn(point)), M + 26, y + ph / 2 + 1);
+
+      g.textAlign = 'left'; g.fillStyle = '#13202a'; g.font = `700 20px ${FONT}`;
+      g.fillText(fitLabel(g, pointLabel(point), W - 310), M + 48, y + ph / 2 + 1);
+
+      g.textAlign = 'right'; g.fillStyle = '#637481'; g.font = `17px ${FONT}`;
+      g.fillText(`${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`, M + W - 16, y + ph / 2 + 1);
+
+      g.strokeStyle = '#c5d1d8'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(M, y + ph); g.lineTo(M + W, y + ph); g.stroke();
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      y += ph;
+
+      // Wiersze analiz dla punktu
+      list.forEach((a, idx) => {
+        ensureSpace(42, true);
+        const rh = 42;
+        const m = a.meta || {};
+        g.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f7fafb';
+        g.fillRect(M, y, W, rh);
+
+        // Kolorowa próbka + nazwa profilu
+        g.fillStyle = a.color;
+        g.fillRect(M + 16, y + (rh - 16) / 2, 16, 16);
+
+        g.textBaseline = 'middle';
+        g.textAlign = 'left';
+        g.fillStyle = '#13202a';
+        g.font = `600 18.5px ${FONT}`;
+        const profName = (m.uzytkownik || a.name) + (a.visible ? '' : ' (ukryta)');
+        g.fillText(fitLabel(g, profName, COLS[0].w - 50), M + 42, y + rh / 2 + 1);
+
+        const vals = [
+          m.predkosc_kmh != null ? `${fmt(m.predkosc_kmh, 1)} km/h` : '—',
+          m.czas_min != null ? `${m.czas_min} min` : '—',
+          m.maks_droga_m != null ? `${fmt(m.maks_droga_m)} m` : '—',
+          m.dlugosc_drog_km != null ? `${fmt(m.dlugosc_drog_km, 1)} km` : '—',
+          m.obszar_ha != null ? `${fmt(m.obszar_ha, 1)} ha` : 'brak',
+          m.do_drogi_m != null ? `${fmt(m.do_drogi_m)} m` : '—'
+        ];
+
+        let x = M + COLS[0].w;
+        for (let c = 0; c < vals.length; c++) {
+          const col = COLS[c + 1];
+          g.textAlign = 'right';
+          g.fillStyle = (c === 3 || c === 4) ? '#13202a' : '#3c4d59';
+          g.font = (c === 3 || c === 4) ? `700 18.5px ${FONT}` : `18.5px ${FONT}`;
+          g.fillText(vals[c], x + col.w - 16, y + rh / 2 + 1);
+          x += col.w;
+        }
+
+        g.strokeStyle = '#e4ebef'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(M, y + rh); g.lineTo(M + W, y + rh); g.stroke();
+        g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+        y += rh;
+      });
+    }
+
+    // Obramowanie tabeli (dolna linia zamykająca)
+    g.strokeStyle = '#c5d1d8'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(M, y); g.lineTo(M + W, y); g.stroke();
+
+    // 2) Wykresy słupkowe porównujące obszar (ha) i długość dróg (km)
+    const rowH = 34;
+    const chartH = 74 + flatItems.length * rowH + 18;
+    y += 32;
+    if (y + chartH > PH - 88) {
+      startPage(false);
+    }
+
+    const gap = 38;
+    const cardW = (W - gap) / 2;
+    const maxArea = Math.max(0.1, ...flatItems.map(it => it.a.meta?.obszar_ha || 0));
+    const maxRoad = Math.max(0.1, ...flatItems.map(it => it.a.meta?.dlugosc_drog_km || 0));
+
+    function drawBarChart(cx, cy, cw, title, getVal, maxVal, unit, digits) {
+      const ch = Math.min(chartH, PH - 88 - cy);
+      g.fillStyle = '#fbfcfd';
+      g.fillRect(cx, cy, cw, ch);
+      g.strokeStyle = '#dce4e8'; g.lineWidth = 1.5;
+      g.strokeRect(cx, cy, cw, ch);
+
+      g.fillStyle = '#13202a'; g.font = `700 22px ${FONT}`;
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      g.fillText(title, cx + 20, cy + 36);
+
+      const labelW = 240, valW = 104, barX = cx + 20 + labelW;
+      const barMaxW = cw - 40 - labelW - valW;
+      let ry = cy + 62;
+
+      for (const { point, a } of flatItems) {
+        if (ry + rowH > cy + ch - 8) break;
+        const val = getVal(a);
+        const m = a.meta || {};
+        const lbl = `P${pn(point)} · ${m.uzytkownik || a.name} · ${m.czas_min || ''}m`;
+
+        g.textBaseline = 'middle';
+        g.textAlign = 'left';
+        g.fillStyle = '#3c4d59'; g.font = `600 16.5px ${FONT}`;
+        g.fillText(fitLabel(g, lbl, labelW - 14), cx + 20, ry + rowH / 2);
+
+        const trackY = ry + (rowH - 16) / 2;
+        g.fillStyle = '#eaf0f3';
+        g.fillRect(barX, trackY, barMaxW, 16);
+
+        if (val != null && val > 0) {
+          const bw = Math.max(4, (val / maxVal) * barMaxW);
+          g.fillStyle = a.color;
+          g.fillRect(barX, trackY, bw, 16);
+        }
+
+        g.textAlign = 'right';
+        g.fillStyle = '#13202a'; g.font = `700 16.5px ${FONT}`;
+        const vTxt = val == null ? 'brak' : `${fmt(val, digits)} ${unit}`;
+        g.fillText(vTxt, cx + cw - 20, ry + rowH / 2);
+        ry += rowH;
+      }
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    }
+
+    drawBarChart(M, y, cardW, 'Obszar zasięgu [ha]', a => a.meta?.obszar_ha ?? null, maxArea, 'ha', 1);
+    drawBarChart(M + cardW + gap, y, cardW, 'Długość dróg w zasięgu [km]', a => a.meta?.dlugosc_drog_km ?? null, maxRoad, 'km', 1);
+
+    // Stopki i numeracja stron na wszystkich stronach
+    const totalPages = canvases.length;
+    canvases.forEach((c, i) => {
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#637481'; ctx.font = `17px ${FONT}`;
+      ctx.textBaseline = 'alphabetic';
+      ctx.textAlign = 'left';
+      ctx.fillText('Podkład: BDOT10k © GUGiK · EGiB (GUGiK) · Sieć tras: © OpenStreetMap (Overpass API) · Model orientacyjny.', M, PH - 36);
+      ctx.textAlign = 'right';
+      ctx.fillText(`Strona ${i + 1} / ${totalPages}`, PW - M, PH - 36);
+    });
+
+    // Złożenie wielostronicowego PDF
+    const pages = [];
+    for (const c of canvases) {
+      const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
+      pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), wPx: PW, hPx: PH, wPt: 842, hPt: 595 });
+    }
+    const pdf = pdfFromPages(pages);
+    const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+    const link = document.createElement('a');
+    link.href = url; link.download = `porownanie_statystyk_${new Date().toISOString().slice(0, 10)}.pdf`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showMapToast('Zapisano PDF z porównaniem statystyk', 'info', 2800);
+  } catch (err) {
+    console.error('Stats PDF:', err);
+    showMapToast('Błąd zapisu tabeli PDF: ' + err.message, 'error', 3600);
+  }
+}
+
 document.getElementById('exportBtn').addEventListener('click', exportProject);
 document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importFile').click());
 document.getElementById('importFile').addEventListener('change', async e => {
@@ -552,6 +833,7 @@ document.getElementById('importFile').addEventListener('change', async e => {
   if (file) await importProject(file);
 });
 document.getElementById('pdfBtn').addEventListener('click', exportPdf);
+document.getElementById('statsPdfBtn').addEventListener('click', exportStatsPdf);
 
 // ---------- Inicjalizacja UI po wczytaniu wszystkich modułów ----------
 updateUserHint();
