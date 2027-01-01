@@ -158,9 +158,30 @@
         <div class="step-head" style="margin-bottom:8px">
           <span class="step-title">Eksport i zapis projektu</span>
         </div>
+        <div class="pdf-opts">
+          <label>
+            <span>Kadr w PDF</span>
+            <select id="pdfFrameMode">
+              <option value="fit" selected>Całe analizy</option>
+              <option value="current">Obecny widok</option>
+            </select>
+          </label>
+          <label>
+            <span>Skala rysunku</span>
+            <select id="pdfScale">
+              <option value="auto" selected>Automatyczna</option>
+              <option value="2000">1:2 000</option>
+              <option value="5000">1:5 000</option>
+              <option value="10000">1:10 000</option>
+              <option value="15000">1:15 000</option>
+              <option value="20000">1:20 000</option>
+              <option value="25000">1:25 000</option>
+            </select>
+          </label>
+        </div>
         <button type="button" id="pdfBtn" class="btn-primary">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          Zapisz widok jako PDF
+          Zapisz jako PDF
         </button>
         <div class="io-grid">
           <button type="button" id="exportBtn" class="btn-secondary">
