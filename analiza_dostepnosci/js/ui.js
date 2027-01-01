@@ -20,7 +20,10 @@ document.getElementById('goResultsBtn').addEventListener('click', () => switchTa
 
 document.getElementById('toggleSidebar').addEventListener('click', () => {
   sidebarWrap.classList.toggle('collapsed');
-  setTimeout(() => map.invalidateSize(), 240);
+  setTimeout(() => {
+    map.invalidateSize();
+    if (typeof printMode !== 'undefined' && printMode) applyPrintScale(printMode.scale, false);
+  }, 240);
 });
 
 const infoModal = document.getElementById('infoModal');
@@ -263,7 +266,10 @@ function updateUserHint() {
     : `maks. ${fmt(maxD)} m`;
 }
 
-map.on('click', e => createStartPoint(e.latlng));
+map.on('click', e => {
+  if (typeof printMode !== 'undefined' && printMode) return;
+  createStartPoint(e.latlng);
+});
 runBtn.addEventListener('click', () => activePoint ? run() : setStatus('Najpierw kliknij na mapie lub wyszukaj adres, aby dodać punkt startowy.', 'error'));
 document.querySelectorAll('input[name="userType"]').forEach(r => r.addEventListener('change', updateUserHint));
 document.querySelectorAll('input[name="time"]').forEach(r => r.addEventListener('change', updateUserHint));

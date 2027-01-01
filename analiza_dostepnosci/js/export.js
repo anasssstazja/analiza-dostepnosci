@@ -161,56 +161,222 @@ function zoomForArchScale(scaleDenom, lat, srcWidthCssPx, mapBoxWidthMm) {
   return Math.max(11, Math.min(19, z));
 }
 
+// ---------- Podziałka liniowa (biało-czarna) i interaktywne kadrowanie PDF ----------
+const PDF_PW = 1754, PDF_PH = 1240, PDF_M = 50;
+const PDF_BX = PDF_M, PDF_BY = 148, PDF_BW = 1110, PDF_BH = 1004;
+const PDF_BOX_ASPECT = PDF_BW / PDF_BH;
+const PDF_BW_MM = PDF_BW / (PDF_PW / 297); // fizyczna szerokość ramki mapy na wydruku A4 w mm (~188 mm)
+
+function drawGraphicScaleBar(mx, x, y, mPerCssPx, S) {
+  // Dobór ładnej długości całkowitej podzielnej na 4 równe biało-czarne odcinki
+  const targetCssPx = 175;
+  const targetM = targetCssPx * mPerCssPx;
+  const choices = [20, 40, 80, 100, 200, 400, 500, 800, 1000, 2000, 4000, 5000];
+  let totalM = choices[choices.length - 1];
+  for (const c of choices) { if (c >= targetM * 0.72) { totalM = c; break; } }
+
+  const barCssPx = totalM / mPerCssPx;
+  const barW = barCssPx * S;
+  const barH = 7.5 * S;
+  const padX = 14 * S, padTop = 22 * S, padBot = 10 * S;
+  const endLabel = totalM >= 2000 ? `${fmt(totalM / 1000, totalM % 1000 ? 1 : 0)} km` : `${fmt(totalM)} m`;
+  const midLabel = totalM >= 2000 ? `${fmt(totalM / 2000, (totalM / 2) % 1000 ? 1 : 0)}` : `${fmt(totalM / 2)}`;
+  const qtrLabel = totalM >= 2000 ? '' : `${fmt(totalM / 4)}`;
+
+  mx.font = `600 ${11 * S}px system-ui, "Segoe UI", Arial, sans-serif`;
+  const rightOverhang = Math.max(16 * S, mx.measureText(endLabel).width / 2 + 4 * S);
+  const boxW = barW + padX + rightOverhang;
+  const boxH = padTop + barH + padBot;
+  const bx = x, by = y - boxH;
+
+  mx.fillStyle = 'rgba(255, 255, 255, 0.93)';
+  mx.fillRect(bx, by, boxW, boxH);
+  mx.strokeStyle = 'rgba(19, 32, 42, 0.2)';
+  mx.lineWidth = 1 * S;
+  mx.strokeRect(bx, by, boxW, boxH);
+
+  const sx = bx + padX;
+  const sy = by + padTop;
+  const segW = barW / 4;
+
+  // 4 naprzemienne segmenty: czarny, biały, czarny, biały
+  for (let i = 0; i < 4; i++) {
+    mx.fillStyle = i % 2 === 0 ? '#13202a' : '#ffffff';
+    mx.fillRect(sx + i * segW, sy, segW, barH);
+  }
+  mx.strokeStyle = '#13202a';
+  mx.lineWidth = 1.2 * S;
+  mx.strokeRect(sx, sy, barW, barH);
+  for (let i = 1; i < 4; i++) {
+    mx.beginPath();
+    mx.moveTo(sx + i * segW, sy);
+    mx.lineTo(sx + i * segW, sy + barH);
+    mx.stroke();
+  }
+
+  // Opisy nad podziałką (0, 1/4, 1/2, całość)
+  mx.fillStyle = '#13202a';
+  mx.textBaseline = 'alphabetic';
+  const labelY = sy - 5 * S;
+  mx.textAlign = 'center';
+  mx.fillText('0', sx, labelY);
+  if (qtrLabel && segW >= 34 * S) mx.fillText(qtrLabel, sx + segW, labelY);
+  mx.fillText(midLabel, sx + 2 * segW, labelY);
+  mx.fillText(endLabel, sx + barW, labelY);
+}
+
+// Stan interaktywnego okna kadrowania wydruku
+const printFrameOverlay = document.getElementById('printFrameOverlay');
+const printFrameBox = document.getElementById('printFrameBox');
+const printFrameBadge = document.getElementById('printFrameBadge');
+const printScaleSelect = document.getElementById('printScaleSelect');
+const pdfScaleEl = document.getElementById('pdfScale');
+const pdfBtnLabelEl = document.getElementById('pdfBtnLabel');
+let printMode = null; // { scale, prevCenter, prevZoom, prevZoomSnap, rect: { offX, offY, srcW, srcH } }
+
+function computePrintFrameRect(forOverlay) {
+  const mrect = document.getElementById('map').getBoundingClientRect();
+  const topClear = forOverlay ? 74 : 0;
+  const padSide = forOverlay ? 24 : 0;
+  const availW = Math.max(200, mrect.width - padSide * 2);
+  const availH = Math.max(200, mrect.height - topClear - padSide);
+  let srcW, srcH;
+  if (availW / availH > PDF_BOX_ASPECT) {
+    srcH = availH;
+    srcW = srcH * PDF_BOX_ASPECT;
+  } else {
+    srcW = availW;
+    srcH = srcW / PDF_BOX_ASPECT;
+  }
+  const offX = (mrect.width - srcW) / 2;
+  const offY = topClear + (availH - srcH) / 2;
+  return { offX, offY, srcW, srcH, mrect };
+}
+
+function applyPrintScale(scaleDenom, recenterOnAnalyses = false) {
+  if (!printMode) return;
+  printMode.scale = scaleDenom;
+  printScaleSelect.value = String(scaleDenom);
+  pdfScaleEl.value = String(scaleDenom);
+  const rect = computePrintFrameRect(true);
+  printMode.rect = rect;
+  printFrameBox.style.left = Math.round(rect.offX) + 'px';
+  printFrameBox.style.top = Math.round(rect.offY) + 'px';
+  printFrameBox.style.width = Math.round(rect.srcW) + 'px';
+  printFrameBox.style.height = Math.round(rect.srcH) + 'px';
+  printFrameBadge.textContent = `A4 · Skala 1:${fmt(scaleDenom)}`;
+
+  const shown = analyses.filter(a => a.visible);
+  const bounds = visibleAnalysesBounds(shown);
+  const frameCenterBefore = map.containerPointToLatLng([rect.offX + rect.srcW / 2, rect.offY + rect.srcH / 2]);
+  const targetCenter = (recenterOnAnalyses && bounds.isValid()) ? bounds.getCenter() : frameCenterBefore;
+  const targetZoom = zoomForArchScale(scaleDenom, targetCenter.lat, rect.srcW, PDF_BW_MM);
+
+  map.options.zoomSnap = 0;
+  map.setView(targetCenter, targetZoom, { animate: false });
+  // Przesuń mapę tak, by punkt docelowy trafił dokładnie na środek wyciętej ramki A4
+  const dy = (rect.offY + rect.srcH / 2) - rect.mrect.height / 2;
+  if (Math.abs(dy) > 1) map.panBy([0, -dy], { animate: false });
+}
+
+function openPrintFrame(scaleDenom) {
+  const shown = analyses.filter(a => a.visible);
+  if (!shown.length && !startPoints.length) {
+    pdfScaleEl.value = 'auto';
+    updatePdfBtnLabel();
+    return showMapToast('Dodaj najpierw punkt lub analizę', 'error', 2600);
+  }
+  if (!printMode) {
+    printMode = {
+      scale: scaleDenom,
+      prevCenter: map.getCenter(),
+      prevZoom: map.getZoom(),
+      prevZoomSnap: map.options.zoomSnap,
+      rect: null
+    };
+    map.scrollWheelZoom.disable();
+    map.doubleClickZoom.disable();
+    map.touchZoom.disable();
+    map.boxZoom.disable();
+    const zc = document.querySelector('.leaflet-control-zoom');
+    if (zc) zc.style.display = 'none';
+    printFrameOverlay.hidden = false;
+    showMapToast('');
+  }
+  applyPrintScale(scaleDenom, true);
+}
+
+function closePrintFrame(restoreView = true) {
+  if (!printMode) return;
+  const { prevCenter, prevZoom, prevZoomSnap } = printMode;
+  printMode = null;
+  printFrameOverlay.hidden = true;
+  map.options.zoomSnap = prevZoomSnap;
+  map.scrollWheelZoom.enable();
+  map.doubleClickZoom.enable();
+  map.touchZoom.enable();
+  map.boxZoom.enable();
+  const zc = document.querySelector('.leaflet-control-zoom');
+  if (zc) zc.style.display = '';
+  if (restoreView) map.setView(prevCenter, prevZoom, { animate: false });
+}
+
+function updatePdfBtnLabel() {
+  pdfBtnLabelEl.textContent = pdfScaleEl.value === 'auto'
+    ? 'Zapisz jako PDF'
+    : `Ustaw kadr 1:${fmt(Number(pdfScaleEl.value))} i zapisz PDF`;
+}
+pdfScaleEl.addEventListener('change', () => {
+  updatePdfBtnLabel();
+  if (pdfScaleEl.value === 'auto') {
+    closePrintFrame(true);
+  } else {
+    openPrintFrame(Number(pdfScaleEl.value));
+  }
+});
+printScaleSelect.addEventListener('change', () => applyPrintScale(Number(printScaleSelect.value), false));
+document.getElementById('printCenterBtn').addEventListener('click', () => {
+  if (printMode) applyPrintScale(printMode.scale, true);
+});
+document.getElementById('printCancelBtn').addEventListener('click', () => {
+  closePrintFrame(true);
+  pdfScaleEl.value = 'auto';
+  updatePdfBtnLabel();
+});
+document.getElementById('printConfirmBtn').addEventListener('click', () => {
+  if (!printMode) return;
+  const { rect, scale } = printMode;
+  generatePdfDocument(rect, scale).then(() => {
+    closePrintFrame(true);
+    pdfScaleEl.value = 'auto';
+    updatePdfBtnLabel();
+  });
+});
+window.addEventListener('resize', () => {
+  if (printMode) applyPrintScale(printMode.scale, false);
+});
+
 async function exportPdf() {
   const shown = analyses.filter(a => a.visible);
   if (!shown.length && !startPoints.length) return showMapToast('Dodaj najpierw punkt lub analizę', 'error', 2600);
 
-  const frameMode = (document.getElementById('pdfFrameMode')?.value) || 'fit';
-  const scaleChoice = (document.getElementById('pdfScale')?.value) || 'auto';
-  const fixedScale = scaleChoice === 'auto' ? null : Number(scaleChoice);
-
-  showMapToast('Przygotowanie PDF…', 'busy');
-  await new Promise(r => setTimeout(r, 30));
-
-  // Układ strony A4 poziomo (150 dpi -> 297 x 210 mm)
-  const PW = 1754, PH = 1240, M = 50, FONT = 'system-ui, "Segoe UI", Arial, sans-serif';
-  const bx = M, by = 148, bw = 1110, bh = 1004;
-  const boxAspect = bw / bh;
-  const bwMm = bw / (PW / 297); // fizyczna szerokość ramki mapy na A4 w mm (~188 mm)
-
-  const mapEl = document.getElementById('map');
-  const mrect = mapEl.getBoundingClientRect();
-  // Największy wycinek ekranu mapy o proporcjach ramki PDF (bez szarych pasków po bokach/u góry)
-  let srcW, srcH, offX, offY;
-  if (mrect.width / mrect.height > boxAspect) {
-    srcH = mrect.height;
-    srcW = srcH * boxAspect;
-    offX = (mrect.width - srcW) / 2;
-    offY = 0;
-  } else {
-    srcW = mrect.width;
-    srcH = srcW / boxAspect;
-    offX = 0;
-    offY = (mrect.height - srcH) / 2;
+  if (pdfScaleEl.value !== 'auto') {
+    openPrintFrame(Number(pdfScaleEl.value));
+    return;
   }
 
+  // Tryb automatyczny: dopasuj całe widoczne analizy, wygeneruj PDF z biało-czarną podziałką i wróć do widoku
+  const rect = computePrintFrameRect(false);
   const prevCenter = map.getCenter();
   const prevZoom = map.getZoom();
   const prevZoomSnap = map.options.zoomSnap;
   let movedMap = false;
 
   try {
-    // 0) Dopasowanie kadru i/lub skali rysunku przed zrzutem
     const bounds = visibleAnalysesBounds(shown);
-    if (fixedScale) {
-      const targetCenter = (frameMode === 'fit' && bounds.isValid()) ? bounds.getCenter() : prevCenter;
-      const targetZoom = zoomForArchScale(fixedScale, targetCenter.lat, srcW, bwMm);
-      map.options.zoomSnap = 0;
-      map.setView(targetCenter, targetZoom, { animate: false });
-      movedMap = true;
-    } else if (frameMode === 'fit' && bounds.isValid()) {
-      const padX = Math.round(offX + 28);
-      const padY = Math.round(offY + 28);
+    if (bounds.isValid()) {
+      const padX = Math.round(rect.offX + 28);
+      const padY = Math.round(rect.offY + 28);
       map.options.zoomSnap = 0;
       map.fitBounds(bounds, {
         animate: false,
@@ -219,15 +385,30 @@ async function exportPdf() {
         paddingBottomRight: [padX, padY]
       });
       movedMap = true;
-    }
-
-    if (movedMap) {
-      // Pozwól warstwom canvas (BDOT, budynki, poziomice, etykiety, EGiB) przerysować się w nowym kadrze
       await new Promise(r => setTimeout(r, 200));
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     }
+    await generatePdfDocument(rect, null);
+  } finally {
+    if (movedMap) {
+      map.options.zoomSnap = prevZoomSnap;
+      map.setView(prevCenter, prevZoom, { animate: false });
+    }
+  }
+}
 
-    // 1) Obraz mapy (wycięty dokładnie do proporcji ramki PDF)
+async function generatePdfDocument(rect, fixedScale) {
+  const shown = analyses.filter(a => a.visible);
+  showMapToast('Przygotowanie PDF…', 'busy');
+  await new Promise(r => setTimeout(r, 30));
+
+  const FONT = 'system-ui, "Segoe UI", Arial, sans-serif';
+  const mapEl = document.getElementById('map');
+  const mrect = mapEl.getBoundingClientRect();
+  const { offX, offY, srcW, srcH } = rect;
+
+  try {
+    // 1) Zrzut mapy dokładnie z obszaru ramki
     const S = 2;
     const mw = Math.round(srcW * S), mh = Math.round(srcH * S);
     const mc = document.createElement('canvas'); mc.width = mw; mc.height = mh;
@@ -253,64 +434,44 @@ async function exportPdf() {
       mx.beginPath(); mx.arc(x, y, 13 * S, 0, Math.PI * 2);
       mx.fillStyle = active ? '#0d6e6e' : '#4e616e'; mx.fill();
       mx.lineWidth = 3 * S; mx.strokeStyle = '#fff'; mx.stroke();
-      mx.fillStyle = '#fff'; mx.font = `700 ${13 * S}px system-ui, "Segoe UI", Arial, sans-serif`;
+      mx.fillStyle = '#fff'; mx.font = `700 ${13 * S}px ${FONT}`;
       mx.textAlign = 'center'; mx.textBaseline = 'middle'; mx.fillText(String(pn(p)), x, y + S);
     }
 
-    // Rzeczywista skala rysunku na wydruku A4 + podziałka liniowa i północ
-    const yMid = offY + srcH / 2;
-    const realWidthM = map.distance(
-      map.containerPointToLatLng([offX, yMid]),
-      map.containerPointToLatLng([offX + srcW, yMid])
-    );
-    const actualScale = fixedScale || Math.max(500, Math.round((realWidthM / (bwMm / 1000)) / 100) * 100);
-    const scaleLabel = fixedScale ? `1:${fmt(fixedScale)}` : `ok. 1:${fmt(actualScale)}`;
-
-    const yb = srcH - 28;
+    // Biało-czarna podziałka liniowa na rysunku
+    const yScale = offY + srcH - 20;
     const m100 = map.distance(
-      map.containerPointToLatLng([offX + 20, offY + yb]),
-      map.containerPointToLatLng([offX + 120, offY + yb])
+      map.containerPointToLatLng([offX + 20, yScale]),
+      map.containerPointToLatLng([offX + 120, yScale])
     );
-    if (m100 > 0) {
-      const nice = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000].filter(v => v <= m100).pop() || 10;
-      const barPx = 100 * nice / m100;
-      const txt = (nice >= 1000 ? `${nice / 1000} km` : `${nice} m`) + `  (${scaleLabel})`;
-      mx.font = `600 ${12.5 * S}px system-ui, "Segoe UI", Arial, sans-serif`;
-      const boxW = Math.max(barPx, mx.measureText(txt).width / S) + 24;
-      mx.fillStyle = 'rgba(255,255,255,.9)';
-      mx.fillRect(10 * S, (yb - 24) * S, boxW * S, 36 * S);
-      mx.fillStyle = '#13202a';
-      mx.fillRect(20 * S, (yb + 1) * S, barPx * S, 3 * S);
-      mx.textAlign = 'left'; mx.textBaseline = 'alphabetic';
-      mx.fillText(txt, 20 * S, (yb - 6) * S);
-    }
+    if (m100 > 0) drawGraphicScaleBar(mx, 12 * S, mh - 12 * S, m100 / 100, S);
 
-    mx.textAlign = 'center'; mx.font = `700 ${16 * S}px system-ui, "Segoe UI", Arial, sans-serif`;
-    mx.fillStyle = 'rgba(255,255,255,.9)'; mx.fillRect((srcW - 44) * S, 10 * S, 34 * S, 40 * S);
+    // Strzałka północy
+    mx.textAlign = 'center'; mx.textBaseline = 'alphabetic';
+    mx.font = `700 ${16 * S}px ${FONT}`;
+    mx.fillStyle = 'rgba(255,255,255,.92)'; mx.fillRect((srcW - 44) * S, 10 * S, 34 * S, 40 * S);
     mx.fillStyle = '#13202a'; mx.fillText('N', (srcW - 27) * S, 28 * S);
     mx.beginPath(); mx.moveTo((srcW - 27) * S, 32 * S); mx.lineTo((srcW - 34) * S, 46 * S); mx.lineTo((srcW - 20) * S, 46 * S); mx.closePath(); mx.fill();
 
     // 2) Strona A4 poziomo (150 dpi)
-    const page = document.createElement('canvas'); page.width = PW; page.height = PH;
+    const page = document.createElement('canvas'); page.width = PDF_PW; page.height = PDF_PH;
     const g = page.getContext('2d');
-    g.fillStyle = '#fff'; g.fillRect(0, 0, PW, PH);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, PDF_PW, PDF_PH);
     g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-    g.fillStyle = '#13202a'; g.font = `700 42px ${FONT}`; g.fillText(pdfTitleFor(shown), M, 82);
+    g.fillStyle = '#13202a'; g.font = `700 42px ${FONT}`; g.fillText(pdfTitleFor(shown), PDF_M, 82);
     g.fillStyle = '#637481'; g.font = `23px ${FONT}`;
-    g.fillText(
-      `Poznań · Skala ${scaleLabel} · ` + new Date().toLocaleDateString('pl-PL') + ', ' + new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }),
-      M, 118
-    );
+    const dateStr = new Date().toLocaleDateString('pl-PL') + ', ' + new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+    const subtitle = fixedScale ? `Poznań · Skala 1:${fmt(fixedScale)} · ${dateStr}` : `Poznań · ${dateStr}`;
+    g.fillText(subtitle, PDF_M, 118);
 
-    // Mapa wypełnia całą ramkę bez szarych marginesów
-    g.drawImage(mc, bx, by, bw, bh);
-    g.strokeStyle = '#c5d1d8'; g.lineWidth = 2; g.strokeRect(bx, by, bw, bh);
+    g.drawImage(mc, PDF_BX, PDF_BY, PDF_BW, PDF_BH);
+    g.strokeStyle = '#c5d1d8'; g.lineWidth = 2; g.strokeRect(PDF_BX, PDF_BY, PDF_BW, PDF_BH);
 
-    // 3) Zestawienie analiz pogrupowane według punktów (Punkt 1 -> jego analizy, potem Punkt 2 -> jego analizy)
-    const cx = bx + bw + 36, cw = PW - M - cx;
-    g.fillStyle = '#13202a'; g.font = `700 30px ${FONT}`; g.fillText('Zestawienie analiz', cx, by + 30);
-    let y = by + 62;
-    const maxY = by + bh - 40;
+    // 3) Zestawienie analiz pogrupowane według punktów
+    const cx = PDF_BX + PDF_BW + 36, cw = PDF_PW - PDF_M - cx;
+    g.fillStyle = '#13202a'; g.font = `700 30px ${FONT}`; g.fillText('Zestawienie analiz', cx, PDF_BY + 30);
+    let y = PDF_BY + 62;
+    const maxY = PDF_BY + PDF_BH - 40;
     let totalRendered = 0;
 
     if (!shown.length) {
@@ -321,7 +482,6 @@ async function exportPdf() {
         if (!ptAnalyses.length) continue;
         if (y > maxY - 90) break;
 
-        // Nagłówek punktu (raz dla całej grupy — dopasowany wysokością do długości adresu)
         g.font = `700 22px ${FONT}`;
         const labelLines = [];
         let curLine = '';
@@ -344,7 +504,6 @@ async function exportPdf() {
         labelLines.forEach((ln, idx) => g.fillText(ln, cx + 44, y + 27 + idx * 26));
         y += barH + 22;
 
-        // Analizy przypisane do tego punktu
         for (const a of ptAnalyses) {
           if (y > maxY - 78) break;
           const m = a.meta || {};
@@ -368,25 +527,20 @@ async function exportPdf() {
     }
 
     g.fillStyle = '#637481'; g.font = `18px ${FONT}`;
-    wrapText(g, 'Podkład: BDOT10k © GUGiK. Działki i budynki: EGiB (GUGiK). Sieć tras: © uczestnicy OpenStreetMap (Overpass API). Wynik jest modelem orientacyjnym i nie uwzględnia wszystkich barier, przejść ani sygnalizacji.', M, PH - 52, PW - 2 * M, 24);
+    wrapText(g, 'Podkład: BDOT10k © GUGiK. Działki i budynki: EGiB (GUGiK). Sieć tras: © uczestnicy OpenStreetMap (Overpass API). Wynik jest modelem orientacyjnym i nie uwzględnia wszystkich barier, przejść ani sygnalizacji.', PDF_M, PDF_PH - 52, PDF_PW - 2 * PDF_M, 24);
 
     // 4) Zapis PDF
     const blob = await new Promise(res => page.toBlob(res, 'image/jpeg', 0.92));
-    const pdf = pdfFromJpeg(new Uint8Array(await blob.arrayBuffer()), PW, PH, 842, 595);
+    const pdf = pdfFromJpeg(new Uint8Array(await blob.arrayBuffer()), PDF_PW, PDF_PH, 842, 595);
     const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
     const link = document.createElement('a');
     link.href = url; link.download = `analiza_${new Date().toISOString().slice(0, 10)}.pdf`;
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    showMapToast(`Zapisano PDF (${scaleLabel})`, 'info', 2800);
+    showMapToast(fixedScale ? `Zapisano PDF (1:${fmt(fixedScale)})` : 'Zapisano PDF', 'info', 2800);
   } catch (err) {
     console.error('PDF:', err);
     showMapToast('Błąd zapisu PDF: ' + err.message, 'error', 3600);
-  } finally {
-    if (movedMap) {
-      map.options.zoomSnap = prevZoomSnap;
-      map.setView(prevCenter, prevZoom, { animate: false });
-    }
   }
 }
 
