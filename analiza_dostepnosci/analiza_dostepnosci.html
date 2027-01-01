@@ -187,7 +187,7 @@
           <label class="switch-row">
             <span class="switch-left">
               <span class="swatch" style="background:#ffffff;border-color:#9aa7b1"></span>
-              <span>Nazwy ulic i osiedli<span class="switch-sub">Etykiety CARTO / OSM (online)</span></span>
+              <span>Nazwy ulic i osiedli<span class="switch-sub">Lokalne etykiety z BDOT10k (bez klucza API)</span></span>
             </span>
             <span class="toggle"><input type="checkbox" id="l-labels" checked><span class="toggle-track"></span></span>
           </label>
@@ -310,7 +310,7 @@
     </button>
   </div>
   <div class="modal-body">
-    <p><strong>Podkład mapy:</strong> BDOT10k © GUGiK (PUWG 1992 przeliczone na WGS84; w zestawie brak lasów, placów, wód i ciągów pieszych). Opcjonalne etykiety ulic: © OpenStreetMap, © CARTO.</p>
+    <p><strong>Podkład mapy:</strong> BDOT10k © GUGiK (PUWG 1992 przeliczone na WGS84; w zestawie brak lasów, placów, wód i ciągów pieszych). Etykiety ulic generowane są lokalnie na podstawie atrybutów BDOT10k.</p>
     <p><strong>Działki i budynki (EGiB):</strong> lokalne pliki z folderu <code>egib-data</code> lub <code>EGiB_pliki</code>; gdy są niedostępne, używana jest usługa online KIEG GUGiK.</p>
     <p><strong>Sieć tras i zasięg:</strong> dane drogowe © uczestnicy OpenStreetMap (Overpass API), filtrowane do granic administracyjnych Poznania. Zasięg liczony jest po rzeczywistej sieci ulic algorytmem Dijkstry.</p>
     <p><strong>Uwaga metodologiczna:</strong> prędkości użytkowników są wartościami orientacyjnymi (można je zmienić w pliku <code>js/config.js</code>). Wynik jest modelem poglądowym — nie uwzględnia wszystkich barier architektonicznych, krawężników, sygnalizacji świetlnej ani stanu nawierzchni.</p>

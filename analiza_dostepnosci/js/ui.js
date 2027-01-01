@@ -75,10 +75,158 @@ map.attributionControl.addAttribution('Podkład: BDOT10k &copy; GUGiK');
 L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 map.fitBounds(BDOT_BOUNDS, { padding: [12, 12] });
 
-const labelsLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
-  pane: 'labels', maxZoom: 20, subdomains: 'abcd',
-  attribution: '&copy; OpenStreetMap, &copy; CARTO'
-}).addTo(map);
+// Lokalna warstwa etykiet (osiedla + nazwy ulic z BDOT10k) — bez zewnętrznych serwerów i klucza API
+const POZNAN_DISTRICTS = [
+  [52.4083, 16.9336, 'Stare Miasto'],
+  [52.4126, 16.9015, 'Jeżyce'],
+  [52.3955, 16.8980, 'Łazarz'],
+  [52.3905, 16.9195, 'Wilda'],
+  [52.3970, 16.8660, 'Grunwald'],
+  [52.4265, 16.8990, 'Sołacz'],
+  [52.4320, 16.9125, 'Winiary'],
+  [52.4325, 16.9380, 'Winogrady'],
+  [52.4590, 16.9160, 'Piątkowo'],
+  [52.4565, 16.9535, 'Naramowice'],
+  [52.4440, 16.8835, 'Podolany'],
+  [52.4585, 16.8540, 'Strzeszyn'],
+  [52.3920, 16.9615, 'Rataje'],
+  [52.3935, 16.9855, 'Chartowo'],
+  [52.3780, 16.9690, 'Żegrze'],
+  [52.4105, 16.9565, 'Śródka'],
+  [52.4055, 16.9790, 'Malta'],
+  [52.4275, 16.9720, 'Główna'],
+  [52.3690, 16.9110, 'Dębiec'],
+  [52.3655, 16.8885, 'Świerczewo'],
+  [52.3820, 16.8780, 'Górczyn'],
+  [52.3840, 16.8350, 'Junikowo'],
+  [52.4160, 16.8340, 'Ławica'],
+  [52.3665, 16.9420, 'Starołęka'],
+  [52.3450, 16.9960, 'Krzesiny'],
+  [52.4730, 16.9255, 'Morasko'],
+  [52.4630, 16.7870, 'Kiekrz'],
+  [52.3695, 17.0180, 'Szczepankowo'],
+  [52.4110, 17.0220, 'Antoninek']
+];
+
+const BdotLabelsLayer = L.Layer.extend({
+  onAdd(m) {
+    this._map = m;
+    this._canvas = L.DomUtil.create('canvas', 'leaflet-zoom-hide');
+    this._canvas.style.pointerEvents = 'none';
+    m.getPane('labels').appendChild(this._canvas);
+    m.on('moveend zoomend resize', this._reset, this);
+    this._reset();
+  },
+  onRemove(m) {
+    m.off('moveend zoomend resize', this._reset, this);
+    if (this._canvas) this._canvas.remove();
+    this._canvas = null;
+  },
+  redraw() { if (this._map) this._reset(); },
+  _reset() {
+    const m = this._map, c = this._canvas;
+    if (!m || !c) return;
+    const size = m.getSize();
+    const topLeft = m.containerPointToLayerPoint([0, 0]);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    L.DomUtil.setPosition(c, topLeft);
+    c.width = Math.max(1, Math.round(size.x * dpr));
+    c.height = Math.max(1, Math.round(size.y * dpr));
+    c.style.width = size.x + 'px';
+    c.style.height = size.y + 'px';
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size.x, size.y);
+
+    const z = m.getZoom();
+    const placed = []; // [x0, y0, x1, y1]
+    const collides = (x0, y0, x1, y1) => {
+      for (let i = 0; i < placed.length; i++) {
+        const b = placed[i];
+        if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return true;
+      }
+      return false;
+    };
+
+    // 1) Nazwy osiedli i dzielnic przy oddaleniu / średnim przybliżeniu
+    if (z <= 15) {
+      ctx.font = z <= 12 ? '600 11.5px "Segoe UI", system-ui, sans-serif' : '600 12.5px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      for (const [lat, lng, name] of POZNAN_DISTRICTS) {
+        const pt = m.latLngToContainerPoint([lat, lng]);
+        if (pt.x < -40 || pt.y < -20 || pt.x > size.x + 40 || pt.y > size.y + 20) continue;
+        const text = z <= 13 ? name.toUpperCase() : name;
+        const w = ctx.measureText(text).width + 14, h = 18;
+        if (collides(pt.x - w / 2, pt.y - h / 2, pt.x + w / 2, pt.y + h / 2)) continue;
+        placed.push([pt.x - w / 2, pt.y - h / 2, pt.x + w / 2, pt.y + h / 2]);
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.strokeText(text, pt.x, pt.y);
+        ctx.fillStyle = z <= 13 ? '#3b4c58' : '#536573';
+        ctx.fillText(text, pt.x, pt.y);
+      }
+    }
+
+    // 2) Nazwy ulic z lokalnych danych BDOT10k (od zoom 14 dla głównych, od 15 dla wszystkich)
+    if (z >= 14 && typeof bdotRoadLabelGrid !== 'undefined' && bdotRoadLabelGrid) {
+      const bounds = m.getBounds();
+      const cands = bdotRoadLabelGrid.query(bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast(), 1200);
+      const minRank = z === 14 ? 3 : z === 15 ? 2 : 0; // 3 = G/GP/S/A, 2 = Z+, 0 = wszystkie
+      cands.sort((a, b) => (b.f._rank - a.f._rank) || (b.f._len - a.f._len));
+      const usedNames = new Map(); // nazwa -> lista [x, y]
+
+      ctx.font = z >= 16 ? '600 11.5px "Segoe UI", system-ui, sans-serif' : '600 10.5px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+
+      for (let i = 0; i < cands.length; i++) {
+        const f = cands[i].f;
+        if (f._rank < minRank) continue;
+        const name = f._name;
+        const p1 = m.latLngToContainerPoint(f._a);
+        const p2 = m.latLngToContainerPoint(f._b);
+        const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+        if (mx < 10 || my < 10 || mx > size.x - 10 || my > size.y - 10) continue;
+
+        const segPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const tw = ctx.measureText(name).width;
+        if (segPx < Math.min(tw * 0.65, 36)) continue;
+
+        // Nie powtarzaj tej samej nazwy ulicy zbyt gęsto
+        const prev = usedNames.get(name);
+        if (prev && prev.some(([px, py]) => Math.hypot(px - mx, py - my) < 175)) continue;
+
+        let angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+        if (angle > Math.PI / 2) angle -= Math.PI;
+        else if (angle < -Math.PI / 2) angle += Math.PI;
+
+        const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+        const bw = tw * cos + 14 * sin + 8;
+        const bh = tw * sin + 14 * cos + 6;
+        if (collides(mx - bw / 2, my - bh / 2, mx + bw / 2, my + bh / 2)) continue;
+
+        placed.push([mx - bw / 2, my - bh / 2, mx + bw / 2, my + bh / 2]);
+        if (prev) prev.push([mx, my]); else usedNames.set(name, [[mx, my]]);
+
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(angle);
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.strokeText(name, 0, 0);
+        ctx.fillStyle = '#243440';
+        ctx.fillText(name, 0, 0);
+        ctx.restore();
+        if (placed.length >= 90) break;
+      }
+    }
+  }
+});
+
+const labelsLayer = new BdotLabelsLayer().addTo(map);
 document.getElementById('l-labels').addEventListener('change', e => {
   if (e.target.checked) labelsLayer.addTo(map);
   else if (map.hasLayer(labelsLayer)) map.removeLayer(labelsLayer);

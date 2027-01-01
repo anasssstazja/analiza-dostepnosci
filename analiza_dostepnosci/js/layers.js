@@ -29,7 +29,7 @@ const bdotGroups = {
   ska: L.layerGroup(), tor: L.layerGroup(), dro: L.layerGroup(), bud: L.layerGroup()
 };
 const bdotWant = { zab: true, poz: true, ska: true, tor: true, dro: true, bud: true };
-let bdotBudGrid = null, bdotPozMidGrid = null, bdotReliefReady = false;
+let bdotBudGrid = null, bdotPozMidGrid = null, bdotRoadLabelGrid = null, bdotReliefReady = false;
 
 function roadKind(f) {
   const t = (f.properties.klasa || '').toLowerCase();
@@ -124,6 +124,34 @@ function drawZabudowa() {
   }));
   if (bdotWant.zab) bdotGroups.zab.addTo(map);
 }
+function indexRoadLabels(features) {
+  const grid = new SpatialGrid(0.008);
+  for (let i = 0; i < features.length; i++) {
+    const f = features[i];
+    const name = f.properties && f.properties.ulica;
+    if (!name || !f.geometry) continue;
+    const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates]
+      : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
+    const rank = ROAD_RANK[roadKind(f)];
+    for (const coords of lines) {
+      if (coords.length < 2) continue;
+      // Znajdź najdłuższy prosty odcinek linii do ładnego umieszczenia etykiety
+      let bestLen = 0, bestA = null, bestB = null;
+      for (let j = 0; j < coords.length - 1; j++) {
+        const a = coords[j], b = coords[j + 1];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len > bestLen) { bestLen = len; bestA = a; bestB = b; }
+      }
+      if (!bestA || bestLen < 1e-5) continue;
+      const item = { _name: name, _rank: rank, _len: bestLen, _a: [bestA[1], bestA[0]], _b: [bestB[1], bestB[0]] };
+      const minLat = Math.min(bestA[1], bestB[1]), maxLat = Math.max(bestA[1], bestB[1]);
+      const minLng = Math.min(bestA[0], bestB[0]), maxLng = Math.max(bestA[0], bestB[0]);
+      grid.add(item, [minLat, minLng, maxLat, maxLng]);
+    }
+  }
+  bdotRoadLabelGrid = grid;
+  if (typeof labelsLayer !== 'undefined' && labelsLayer.redraw) labelsLayer.redraw();
+}
 function drawRoads() {
   const features = window.BDOT_JEZDNIE.features.slice().sort((a, b) => ROAD_RANK[roadKind(a)] - ROAD_RANK[roadKind(b)]);
   const data = { type: 'FeatureCollection', features };
@@ -136,6 +164,7 @@ function drawRoads() {
     style: f => { const sp = ROAD[roadKind(f)]; return { color: sp.color, weight: sp.weight, lineCap: 'round', lineJoin: 'round' }; }
   }));
   if (bdotWant.dro) bdotGroups.dro.addTo(map);
+  indexRoadLabels(features);
 }
 function drawRails() {
   bdotGroups.tor.addLayer(L.geoJSON(window.BDOT_TORY, {
