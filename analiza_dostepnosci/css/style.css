@@ -914,6 +914,16 @@ button:focus-visible, select:focus-visible { outline: 3px solid var(--accent-rin
 }
 .print-confirm-btn:hover { background: var(--accent-hover); }
 
+/* Podgląd monochromatycznego podkładu w oknie kadrowania PDF */
+#map.print-mono { background: #eceff1; }
+#map.print-mono .leaflet-bdot-zab-pane,
+#map.print-mono .leaflet-bdot-relief-pane,
+#map.print-mono .leaflet-bdot-infra-pane,
+#map.print-mono .leaflet-bdot-bud-pane,
+#map.print-mono .leaflet-egib-pane {
+  filter: grayscale(100%) contrast(1.06) brightness(1.03);
+}
+
 /* Znaczniki punktów */
 .pt-icon { background: none; border: 0; }
 .pt-dot {

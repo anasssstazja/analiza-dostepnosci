@@ -239,9 +239,17 @@ const printFrameOverlay = document.getElementById('printFrameOverlay');
 const printFrameBox = document.getElementById('printFrameBox');
 const printFrameBadge = document.getElementById('printFrameBadge');
 const printScaleSelect = document.getElementById('printScaleSelect');
+const printStyleSelect = document.getElementById('printStyleSelect');
 const pdfScaleEl = document.getElementById('pdfScale');
+const pdfMapStyleEl = document.getElementById('pdfMapStyle');
 const pdfBtnLabelEl = document.getElementById('pdfBtnLabel');
 let printMode = null; // { scale, prevCenter, prevZoom, prevZoomSnap, rect: { offX, offY, srcW, srcH } }
+
+function syncPrintMonoPreview() {
+  const mapEl = document.getElementById('map');
+  const isMono = Boolean(printMode) && pdfMapStyleEl.value === 'mono';
+  mapEl.classList.toggle('print-mono', isMono);
+}
 
 function computePrintFrameRect(forOverlay) {
   const mrect = document.getElementById('map').getBoundingClientRect();
@@ -310,6 +318,8 @@ function openPrintFrame(scaleDenom) {
     const zc = document.querySelector('.leaflet-control-zoom');
     if (zc) zc.style.display = 'none';
     printFrameOverlay.hidden = false;
+    printStyleSelect.value = pdfMapStyleEl.value;
+    syncPrintMonoPreview();
     showMapToast('');
   }
   applyPrintScale(scaleDenom, true);
@@ -320,6 +330,7 @@ function closePrintFrame(restoreView = true) {
   const { prevCenter, prevZoom, prevZoomSnap } = printMode;
   printMode = null;
   printFrameOverlay.hidden = true;
+  syncPrintMonoPreview();
   map.options.zoomSnap = prevZoomSnap;
   map.scrollWheelZoom.enable();
   map.doubleClickZoom.enable();
@@ -344,6 +355,14 @@ pdfScaleEl.addEventListener('change', () => {
   }
 });
 printScaleSelect.addEventListener('change', () => applyPrintScale(Number(printScaleSelect.value), false));
+pdfMapStyleEl.addEventListener('change', () => {
+  printStyleSelect.value = pdfMapStyleEl.value;
+  syncPrintMonoPreview();
+});
+printStyleSelect.addEventListener('change', () => {
+  pdfMapStyleEl.value = printStyleSelect.value;
+  syncPrintMonoPreview();
+});
 document.getElementById('printCenterBtn').addEventListener('click', () => {
   if (printMode) applyPrintScale(printMode.scale, true);
 });
@@ -418,23 +437,28 @@ async function generatePdfDocument(rect, fixedScale) {
 
   try {
     // 1) Zrzut mapy dokładnie z obszaru ramki
+    const monoBase = pdfMapStyleEl && pdfMapStyleEl.value === 'mono';
     const S = 2;
     const mw = Math.round(srcW * S), mh = Math.round(srcH * S);
     const mc = document.createElement('canvas'); mc.width = mw; mc.height = mh;
     const mx = mc.getContext('2d');
-    mx.fillStyle = '#d7e4d6'; mx.fillRect(0, 0, mw, mh);
+    mx.fillStyle = monoBase ? '#eceff1' : '#d7e4d6';
+    mx.fillRect(0, 0, mw, mh);
 
     const layers = [...mapEl.querySelectorAll('canvas')].map((c, i) => {
       const pane = c.closest('.leaflet-pane');
       return { c, i, z: pane ? (parseInt(getComputedStyle(pane).zIndex, 10) || 0) : 0 };
     }).sort((p, q) => p.z - q.z || p.i - q.i);
-    for (const { c } of layers) {
+    for (const { c, z } of layers) {
       const r = c.getBoundingClientRect();
       if (!r.width || !r.height) continue;
+      // Podkład (BDOT + EGiB: z < 400) może być monochromatyczny, a analizy (z >= 400) zawsze kolorowe
+      mx.filter = (monoBase && z < 400) ? 'grayscale(100%) contrast(1.06) brightness(1.03)' : 'none';
       try {
         mx.drawImage(c, (r.left - mrect.left - offX) * S, (r.top - mrect.top - offY) * S, r.width * S, r.height * S);
       } catch (err) {}
     }
+    mx.filter = 'none';
 
     for (const p of startPoints) {
       const pt = map.latLngToContainerPoint([p.lat, p.lng]);
