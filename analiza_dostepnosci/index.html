@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analiza dostępności — Poznań</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div id="sidebarWrap">
+  <aside id="panel">
+    <header class="panel-header">
+      <div class="brand-row">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="10" r="3"></circle>
+              <path d="M12 21.7C17.3 17 20 13 20 10a8 8 0 1 0-16 0c0 3 2.7 7 8 11.7z"></path>
+            </svg>
+          </div>
+          <div>
+            <h1>Analiza dostępności</h1>
+            <div class="brand-sub">Poznań</div>
+          </div>
+        </div>
+        <button type="button" id="infoBtn" class="icon-btn" title="Źródła danych i metodologia" aria-label="Źródła danych i metodologia">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+        </button>
+      </div>
+
+      <form id="searchForm" autocomplete="off">
+        <div class="search-box">
+          <select id="searchMode" aria-label="Rodzaj wyszukiwania">
+            <option value="address">Adres</option>
+            <option value="parcel">Działka</option>
+          </select>
+          <input id="searchInput" type="search" placeholder="Szukaj w Poznaniu, np. Święty Marcin 80">
+          <button type="submit" title="Szukaj" aria-label="Szukaj">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="searchMsg" role="status"></div>
+        <div id="searchResults"></div>
+      </form>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Sekcje panelu">
+      <button type="button" class="tab-btn" role="tab" id="tab-analiza" aria-selected="true" aria-controls="view-analiza">Analiza</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-wyniki" aria-selected="false" aria-controls="view-wyniki">
+        Wyniki <span class="tab-badge" id="resultsBadge">0</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" id="tab-warstwy" aria-selected="false" aria-controls="view-warstwy">
+        Warstwy <span class="tab-dot" id="layersAlertDot" title="Sprawdź status danych mapy"></span>
+      </button>
+    </nav>
+
+    <!-- ZAKŁADKA 1: ANALIZA -->
+    <div id="view-analiza" class="tab-body active" role="tabpanel" aria-labelledby="tab-analiza">
+      <section class="card">
+        <div class="step-head">
+          <span class="step-title"><span class="step-num">1</span>Punkt startowy</span>
+          <span class="step-meta" id="pointsCountHint">kliknij mapę</span>
+        </div>
+        <div id="activePointSlot"></div>
+      </section>
+
+      <section class="card">
+        <div class="step-head">
+          <span class="step-title"><span class="step-num">2</span>Profil użytkownika</span>
+        </div>
+        <div class="user-grid" role="radiogroup" aria-label="Profil użytkownika">
+          <label class="user-card">
+            <input type="radio" name="userType" value="adult" checked>
+            <span class="user-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-6 3 2v4M13 10l-2 4M9 10h6l2 3"/></svg>
+            </span>
+            <span class="user-text"><span class="user-name">Dorosły</span><span class="user-speed">5,0 km/h</span></span>
+          </label>
+          <label class="user-card">
+            <input type="radio" name="userType" value="child">
+            <span class="user-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="2.2"/><path d="M9.5 20l1.5-5 2 1.5V20M10 12h4l1.5 2.5"/></svg>
+            </span>
+            <span class="user-text"><span class="user-name">Dziecko</span><span class="user-speed">3,5 km/h</span></span>
+          </label>
+          <label class="user-card">
+            <input type="radio" name="userType" value="senior">
+            <span class="user-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="5" r="2"/><path d="M9 20l1.5-6 2.5 2v4M10 10h3l2 3M17 14v6"/></svg>
+            </span>
+            <span class="user-text"><span class="user-name">Senior</span><span class="user-speed">3,0 km/h</span></span>
+          </label>
+          <label class="user-card">
+            <input type="radio" name="userType" value="blind">
+            <span class="user-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="5" r="2"/><path d="M8 20l1.5-6 2.5 2v4M9 10h3.5l2 2.5L19 20"/></svg>
+            </span>
+            <span class="user-text"><span class="user-name">Os. niewidoma</span><span class="user-speed">2,5 km/h</span></span>
+          </label>
+          <label class="user-card wide">
+            <input type="radio" name="userType" value="cyclist">
+            <span class="user-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l4-7h5l3 7M10 10l2 7M14 7h2"/></svg>
+            </span>
+            <span class="user-text"><span class="user-name">Rowerzysta</span><span class="user-speed">15,0 km/h · drogi rowerowe i ulice (z ruchem jednokierunkowym)</span></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="step-head">
+          <span class="step-title"><span class="step-num">3</span>Czas dojścia / dojazdu</span>
+          <span class="step-meta" id="maxDistHint">maks. 833 m</span>
+        </div>
+        <div class="seg" role="radiogroup" aria-label="Czas analizy">
+          <label><input type="radio" name="time" value="5"><span>5 min</span></label>
+          <label><input type="radio" name="time" value="10" checked><span>10 min</span></label>
+          <label><input type="radio" name="time" value="15"><span>15 min</span></label>
+        </div>
+      </section>
+
+      <button id="run" type="button" class="btn-primary">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+        <span id="runLabel">Oblicz zasięg: dorosły (10 min)</span>
+      </button>
+
+      <div id="status" class="status-banner" role="status">Wybierz punkt na mapie lub wyszukaj adres, aby rozpocząć.</div>
+
+      <section id="quickResultCard" class="card" hidden>
+        <div class="step-head" style="margin-bottom:8px">
+          <span class="step-title" id="quickResultTitle">Ostatni wynik</span>
+          <span class="step-meta" id="quickResultPoint"></span>
+        </div>
+        <div class="kpi-grid" id="quickKpis"></div>
+        <button type="button" id="goResultsBtn" class="link-btn">Porównaj wszystkie warstwy i eksportuj →</button>
+      </section>
+    </div>
+
+    <!-- ZAKŁADKA 2: WYNIKI -->
+    <div id="view-wyniki" class="tab-body" role="tabpanel" aria-labelledby="tab-wyniki">
+      <div class="muted-note">Każdy punkt grupuje swoje analizy. Pierwsza warstwa w grupie leży najwyżej na mapie. Kliknij wiersz, aby zobaczyć szczegóły.</div>
+      <div id="layersList" style="display:grid;gap:10px"></div>
+
+      <section id="detailCard" class="card" hidden>
+        <div class="step-head" style="margin-bottom:8px">
+          <span class="step-title" id="detailTitle">Szczegóły wybranej analizy</span>
+        </div>
+        <div class="kpi-grid" id="detailKpis"></div>
+      </section>
+
+      <section class="card">
+        <div class="step-head" style="margin-bottom:8px">
+          <span class="step-title">Eksport i zapis projektu</span>
+        </div>
+        <button type="button" id="pdfBtn" class="btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          Zapisz widok jako PDF
+        </button>
+        <div class="io-grid">
+          <button type="button" id="exportBtn" class="btn-secondary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Zapisz GeoJSON
+          </button>
+          <button type="button" id="importBtn" class="btn-secondary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Wczytaj GeoJSON
+          </button>
+          <input type="file" id="importFile" accept=".geojson,.json,application/geo+json" hidden>
+        </div>
+        <p class="muted-note" style="margin-top:8px">Plik GeoJSON zawiera punkty i analizy (do ponownego wczytania tutaj lub w QGIS). PDF zapisuje obecny kadr mapy z zestawieniem.</p>
+      </section>
+    </div>
+
+    <!-- ZAKŁADKA 3: WARSTWY -->
+    <div id="view-warstwy" class="tab-body" role="tabpanel" aria-labelledby="tab-warstwy">
+      <section class="card">
+        <div class="step-head" style="margin-bottom:6px">
+          <span class="step-title">Czytelność podkładu</span>
+        </div>
+        <div class="layer-list">
+          <label class="switch-row">
+            <span class="switch-left">
+              <span class="swatch" style="background:#ffffff;border-color:#9aa7b1"></span>
+              <span>Nazwy ulic i osiedli<span class="switch-sub">Etykiety CARTO / OSM (online)</span></span>
+            </span>
+            <span class="toggle"><input type="checkbox" id="l-labels" checked><span class="toggle-track"></span></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="step-head" style="margin-bottom:8px">
+          <span class="step-title">Działki i budynki (EGiB)</span>
+        </div>
+        <div id="egibStatus" class="data-pill" role="status">Wczytywanie danych EGiB…</div>
+        <div class="layer-list">
+          <label class="switch-row">
+            <span class="switch-left">
+              <span class="swatch" style="background:#fff;border-color:#7a4fa0"></span>
+              <span>Działki<span class="switch-sub">widoczne od dużego przybliżenia</span></span>
+            </span>
+            <span class="toggle"><input type="checkbox" id="l-dz" checked><span class="toggle-track"></span></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-left">
+              <span class="swatch" style="background:#d8c3a5;border-color:#8a5a3a"></span>
+              <span>Budynki EGiB<span class="switch-sub">widoczne od dużego przybliżenia</span></span>
+            </span>
+            <span class="toggle"><input type="checkbox" id="l-eb" checked><span class="toggle-track"></span></span>
+          </label>
+        </div>
+        <div id="egibPick" hidden style="margin-top:10px">
+          <button type="button" id="egibPickBtn" class="btn-secondary">Wskaż folder z danymi EGiB</button>
+          <input type="file" id="egibFolder" webkitdirectory multiple hidden>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="step-head" style="margin-bottom:8px">
+          <span class="step-title">Mapa Poznania (BDOT10k)</span>
+        </div>
+        <div id="bdotStatus" class="data-pill" role="status">Wczytywanie danych mapy…</div>
+        <div id="bdotPick" hidden style="margin-bottom:10px">
+          <button type="button" id="bdotPickBtn" class="btn-secondary">Wskaż folder z danymi BDOT</button>
+          <input type="file" id="bdotFolder" webkitdirectory multiple hidden>
+        </div>
+        <div class="layer-list">
+          <label class="switch-row">
+            <span class="switch-left"><span class="swatch" style="background:#f4e4d4"></span>Zabudowa</span>
+            <span class="toggle"><input type="checkbox" id="l-zab" checked><span class="toggle-track"></span></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-left"><span class="swatch" style="background:#b3a48e"></span>Poziomice</span>
+            <span class="toggle"><input type="checkbox" id="l-poz" checked><span class="toggle-track"></span></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-left"><span class="swatch" style="background:#7a6248"></span>Skarpy</span>
+            <span class="toggle"><input type="checkbox" id="l-ska" checked><span class="toggle-track"></span></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-left"><span class="swatch" style="background:#3e4650"></span>Tory</span>
+            <span class="toggle"><input type="checkbox" id="l-tor" checked><span class="toggle-track"></span></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-left"><span class="swatch" style="background:#e6a33c"></span>Jezdnie</span>
+            <span class="toggle"><input type="checkbox" id="l-dro" checked><span class="toggle-track"></span></span>
+          </label>
+          <label class="switch-row">
+            <span class="switch-left">
+              <span class="swatch" style="background:#e0b89a"></span>
+              <span>Budynki BDOT<span class="switch-sub">po przybliżeniu</span></span>
+            </span>
+            <span class="toggle"><input type="checkbox" id="l-bud" checked><span class="toggle-track"></span></span>
+          </label>
+        </div>
+
+        <details class="bdot-legend">
+          <summary>Legenda podkładu BDOT10k</summary>
+          <div class="leg-title">Jezdnie</div>
+          <div class="leg-grid" style="grid-template-columns:1fr">
+            <div class="leg"><span class="line" style="border-color:#d4652f;border-top-width:4px"></span>Autostrada i ekspresowa</div>
+            <div class="leg"><span class="line" style="border-color:#e6a33c;border-top-width:4px"></span>Główna ruchu przyspieszonego</div>
+            <div class="leg"><span class="line" style="border-color:#efd06a"></span>Główna</div>
+            <div class="leg"><span class="line" style="border-color:#fff;box-shadow:0 0 0 1px #8d8680"></span>Zbiorcza i lokalna</div>
+            <div class="leg"><span class="line" style="border-color:#f6f1e8;box-shadow:0 0 0 1px #cfc6ba;border-top-width:2px"></span>Wewnętrzna</div>
+          </div>
+          <div class="leg-title">Funkcje budynków</div>
+          <div class="leg-grid">
+            <div class="leg"><span class="swatch" style="background:#e0b89a"></span>Jednorodzinne</div>
+            <div class="leg"><span class="swatch" style="background:#c45c4c"></span>Wielorodzinne</div>
+            <div class="leg"><span class="swatch" style="background:#e2a35a"></span>Usługi i handel</div>
+            <div class="leg"><span class="swatch" style="background:#e6cd6a"></span>Oświata i kultura</div>
+            <div class="leg"><span class="swatch" style="background:#e48b98"></span>Zdrowie</div>
+            <div class="leg"><span class="swatch" style="background:#b7aa96"></span>Przemysł</div>
+            <div class="leg"><span class="swatch" style="background:#c5c8cc"></span>Garaże</div>
+          </div>
+        </details>
+      </section>
+    </div>
+  </aside>
+
+  <button type="button" id="toggleSidebar" title="Zwiń / rozwiń panel" aria-label="Zwiń lub rozwiń panel">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="15 18 9 12 15 6"></polyline>
+    </svg>
+  </button>
+</div>
+
+<div id="mapWrap">
+  <div id="map"></div>
+  <div id="mapToast" class="map-toast" aria-live="polite">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="10" r="3"></circle><path d="M12 21.7C17.3 17 20 13 20 10a8 8 0 1 0-16 0c0 3 2.7 7 8 11.7z"></path>
+    </svg>
+    <span>Kliknij na mapie, aby ustawić punkt startowy</span>
+  </div>
+</div>
+
+<dialog id="infoModal">
+  <div class="modal-head">
+    <h2>Źródła danych i metodologia</h2>
+    <button type="button" id="closeInfoBtn" class="icon-btn" aria-label="Zamknij">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="modal-body">
+    <p><strong>Podkład mapy:</strong> BDOT10k © GUGiK (PUWG 1992 przeliczone na WGS84; w zestawie brak lasów, placów, wód i ciągów pieszych). Opcjonalne etykiety ulic: © OpenStreetMap, © CARTO.</p>
+    <p><strong>Działki i budynki (EGiB):</strong> lokalne pliki z folderu <code>egib-data</code> lub <code>EGiB_pliki</code>; gdy są niedostępne, używana jest usługa online KIEG GUGiK.</p>
+    <p><strong>Sieć tras i zasięg:</strong> dane drogowe © uczestnicy OpenStreetMap (Overpass API), filtrowane do granic administracyjnych Poznania. Zasięg liczony jest po rzeczywistej sieci ulic algorytmem Dijkstry.</p>
+    <p><strong>Uwaga metodologiczna:</strong> prędkości użytkowników są wartościami orientacyjnymi (można je zmienić w pliku <code>js/config.js</code>). Wynik jest modelem poglądowym — nie uwzględnia wszystkich barier architektonicznych, krawężników, sygnalizacji świetlnej ani stanu nawierzchni.</p>
+  </div>
+</dialog>
+
+<!-- Biblioteki zewnętrzne -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+<script src="https://unpkg.com/proj4@2.9.2/dist/proj4.js"></script>
+<script src="https://unpkg.com/shapefile@0.6.6/dist/shapefile.min.js"></script>
+
+<!-- Moduły aplikacji -->
+<script src="js/config.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/routing.js"></script>
+<script src="js/search.js"></script>
+<script src="js/layers.js"></script>
+<script src="js/export.js"></script>
+</body>
+</html>
