@@ -6,7 +6,7 @@ Przeglądarkowa aplikacja urbanistyczno-architektoniczna do analizy dostępnośc
 
 ```text
 analiza_dostepnosci/
-├── index.html          # główny plik aplikacji
+├── analiza_dostepnosci.html  # główny plik aplikacji
 ├── css/
 │   └── style.css       # style i układ interfejsu
 ├── js/
@@ -24,6 +24,6 @@ analiza_dostepnosci/
 ## Jak uruchomić
 
 1. Sklonuj lub pobierz repozytorium na dysk.
-2. Otwórz folder projektu w **VS Code** i uruchom plik `analiza_dostepnosci/index.html` przez rozszerzenie **Live Server** (prawy przycisk myszy na `index.html` → *Open with Live Server*).
+2. Otwórz folder projektu w **VS Code** i uruchom plik `analiza_dostepnosci/analiza_dostepnosci.html` przez rozszerzenie **Live Server** (prawy przycisk myszy na `analiza_dostepnosci.html` → *Open with Live Server*).
    - Uruchomienie przez lokalny serwer HTTP (np. Live Server) pozwala przeglądarce automatycznie wczytać lokalne warstwy `.shp` z folderu `EGiB_pliki/`.
-   - Otwarcie `index.html` bezpośrednio dwuklikiem z dysku również działa — podkład BDOT10k wczyta się lokalnie, a dla EGiB zadziała warstwa online KIEG GUGiK (lub ręczne wskazanie folderu w zakładce *Warstwy*).
+   - Otwarcie `analiza_dostepnosci.html` bezpośrednio dwuklikiem z dysku również działa — podkład BDOT10k wczyta się lokalnie, a dla EGiB zadziała warstwa online KIEG GUGiK (lub ręczne wskazanie folderu w zakładce *Warstwy*).
